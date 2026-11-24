@@ -1,0 +1,20 @@
+# Yomu-Mihon
+
+Yomu-Mihon es un lector de manga de escritorio planificado para Windows 10 x64. Su objetivo es llevar las funciones esenciales de lectura y gestión de biblioteca de Mihon al escritorio sin depender de Android. El proyecto prevé usar Suwayomi Server como motor local.
+
+**Estado.** En desarrollo inicial de v0.1.0.
+
+Es un proyecto personal, no comercial, con un presupuesto de $0 y con la posibilidad de publicar su código en el futuro. Yomu-Mihon es independiente y no oficial.
+
+## Desarrollo
+
+- [Uso del cliente provisional](docs/CLIENTE_PROVISIONAL.md)
+- [Especificación inicial](docs/ESPECIFICACION.md)
+- [Prueba de integración con Suwayomi en Windows](docs/PRUEBA_SUWAYOMI.md)
+
+## Proyectos de referencia
+
+- [Mihon](https://github.com/mihonapp/mihon) y [Tachiyomi (archivo histórico)](https://github.com/tachiyomiorg-archive/tachiyomi) inspiran la experiencia de lectura.
+- [Suwayomi Server](https://github.com/Suwayomi/Suwayomi-Server) es el motor local previsto.
+
+La licencia de Yomu-Mihon es [Mozilla Public License 2.0](LICENSE). Las atribuciones y licencias de los proyectos de referencia están en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,0 +1,68 @@
+# Archivos temporales y registros locales
+*.tmp
+*.temp
+*.swp
+*~
+*.log
+Thumbs.db
+Desktop.ini
+
+# Cachés y dependencias generadas
+.cache/
+.cache-*/
+cache/
+__pycache__/
+.gradle/
+node_modules/
+.venv/
+
+# Compilaciones y ejecutables
+build/
+dist/
+out/
+target/
+bin/
+obj/
+*.[eE][xX][eE]
+*.[dD][lL][lL]
+*.[mM][sS][iI]
+*.jar
+
+# Credenciales y variables de entorno privadas
+.env
+.env.*
+!.env.example
+!.env.sample
+secrets/
+credentials/
+credentials.json
+*.key
+*.pem
+*.pfx
+*.p12
+*.jks
+*.keystore
+
+# Bases de datos personales y archivos auxiliares
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.mv.db
+*.trace.db
+
+# Descargas de manga y respaldos personales
+downloads/
+manga/
+backups/
+*.cbz
+*.cbr
+*.cb7
+*.tachibk
+*.tachibk.gz
+*.proto.gz
+
+# Lanzador Java compilado
+/desktop/jvm-classes/
