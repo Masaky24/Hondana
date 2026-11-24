@@ -34,12 +34,17 @@ const stages = new Map();
 let pages = [];
 let current = 0;
 let zoom = 100;
+let pageProgress = 0;
+let webtoonObserver = null;
 
 async function fetchJson(route, params, signal) {
   const url = new URL("client/" + route, location.href);
   url.search = new URLSearchParams(params);
   const response = await fetch(url, { signal });
   const data = await response.json();
+  if (data.code === "engine_unavailable") {
+    byId("engine-status").textContent = "Suwayomi desconectado";
+  }
   if (!response.ok) throw new Error(data.error || "La solicitud falló.");
   return data;
 }
@@ -62,6 +67,7 @@ async function request(stage, endpoint, params, status, pending, display) {
       status.textContent = error instanceof TypeError
         ? "Se perdió la conexión con Yomu-Mihon. Vuelve a abrir la aplicación."
         : error.message;
+      if (error instanceof TypeError) byId("engine-status").textContent = "Conexión local interrumpida";
     }
   } finally {
     if (stages.get(stage) === control) stages.delete(stage);
@@ -170,17 +176,53 @@ function centerReader() {
   canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2;
 }
 
+function webtoonPosition() {
+  const frames = webtoonPages.children;
+  const top = canvas.scrollTop + readerPadding();
+  let first = 0;
+  let last = frames.length - 1;
+  while (first < last) {
+    const middle = Math.ceil((first + last) / 2);
+    if (frames[middle].offsetTop <= top + 1) first = middle;
+    else last = middle - 1;
+  }
+  const frame = frames[first];
+  return { index: first, fraction: Math.max(0, top - frame.offsetTop) / Math.max(1, frame.offsetHeight) };
+}
+
+function syncWebtoonCounter() {
+  const { index } = webtoonPosition();
+  if (index !== current) {
+    current = index;
+    updateControls();
+  }
+}
+
+function scrollToWebtoon({ index, fraction }) {
+  const frame = webtoonPages.children[index];
+  canvas.scrollTop = frame.offsetTop - readerPadding() + fraction * frame.offsetHeight;
+  syncWebtoonCounter();
+}
+
+function readingPosition() {
+  if (!webtoonPages.hidden) return webtoonPosition();
+  const fraction = page.hidden ? pageProgress : canvas.scrollTop / Math.max(1, page.offsetHeight);
+  return { index: current, fraction };
+}
+
+function resizeReading(position = readingPosition()) {
+  sizeReader();
+  if (!webtoonPages.hidden) scrollToWebtoon(position);
+  else if (!page.hidden) canvas.scrollTop = position.fraction * page.offsetHeight;
+}
+
 function applyZoom(value) {
-  const frame = webtoonPages.children[current];
-  const offset = frame?.offsetTop ?? 0;
-  const height = frame?.offsetHeight || canvas.scrollHeight;
-  const scrollProgress = (canvas.scrollTop - offset) / Math.max(1, height);
+  const position = readingPosition();
   zoom = value;
   zoomReset.textContent = zoom + " %";
   zoomReset.setAttribute("aria-label", "Restablecer zoom, " + zoom + " %");
   updateControls();
-  sizeReader();
-  canvas.scrollTop = (frame?.offsetTop ?? 0) + scrollProgress * (frame?.offsetHeight || canvas.scrollHeight);
+  resizeReading(position);
   centerReader();
 }
 
@@ -190,6 +232,19 @@ function readerPageUrl(path) {
 }
 
 function renderWebtoon(first) {
+  const observer = new IntersectionObserver((entries) => {
+    if (observer !== webtoonObserver) return;
+    for (const { target, isIntersecting } of entries) {
+      const image = target.querySelector("img");
+      if (!image) continue;
+      if (isIntersecting) {
+        if (!image.hasAttribute("src") && target.querySelector("button").hidden) image.src = image.dataset.url;
+      } else {
+        image.removeAttribute("src");
+      }
+    }
+  }, { root: canvas, rootMargin: "1200px 0px" });
+  webtoonObserver = observer;
   const frames = document.createDocumentFragment();
   pages.forEach((path, index) => {
     const frame = document.createElement("div");
@@ -197,7 +252,6 @@ function renderWebtoon(first) {
     const image = document.createElement("img");
     image.alt = "Página " + (index + 1) + " de " + pages.length;
     image.decoding = "async";
-    image.loading = index === first ? "eager" : "lazy";
     if (index === first) image.fetchPriority = "high";
     const retry = document.createElement("button");
     retry.type = "button";
@@ -205,10 +259,14 @@ function renderWebtoon(first) {
     retry.hidden = true;
     const url = readerPageUrl(path);
     image.addEventListener("load", () => {
+      if (!frame.isConnected || !image.hasAttribute("src") || webtoonPages.hidden) return;
+      const position = readingPosition();
       frame.style.aspectRatio = image.naturalWidth + " / " + image.naturalHeight;
       if (frame === webtoonPages.lastElementChild) sizeWebtoonTail();
+      scrollToWebtoon(position);
     });
     image.addEventListener("error", () => {
+      if (!image.hasAttribute("src")) return;
       image.hidden = true;
       retry.hidden = false;
     });
@@ -218,8 +276,10 @@ function renderWebtoon(first) {
       image.src = url;
     });
     if (url) {
+      image.dataset.url = url;
       frame.append(image, retry);
-      image.src = url;
+      if (index === first) image.src = url;
+      observer.observe(frame);
     } else {
       frame.textContent = "No se pudo abrir la página " + (index + 1) + ".";
     }
@@ -231,6 +291,13 @@ function renderWebtoon(first) {
   centerReader();
 }
 
+function clearWebtoon() {
+  webtoonObserver?.disconnect();
+  webtoonObserver = null;
+  webtoonPages.hidden = true;
+  webtoonPages.replaceChildren();
+}
+
 function resetReader(title, message) {
   cancel("pages");
   reading = null;
@@ -238,25 +305,26 @@ function resetReader(title, message) {
   downloadStatus.textContent = "";
   pages = [];
   current = 0;
+  pageProgress = 0;
   page.hidden = true;
   page.removeAttribute("src");
-  webtoonPages.hidden = true;
-  webtoonPages.replaceChildren();
+  clearWebtoon();
   updateControls();
   byId("chapter-title").textContent = title;
   readerStatus.textContent = message;
 }
 
-function showPage(index) {
+function showPage(index, fraction = 0) {
   if (index < 0 || index >= pages.length) return;
   current = index;
   updateControls();
   if (readerMode.value === "webtoon") {
     readerStatus.textContent = "";
     if (webtoonPages.hidden) renderWebtoon(index);
-    canvas.scrollTop = webtoonPages.children[index].offsetTop - readerPadding();
+    scrollToWebtoon({ index, fraction });
     return;
   }
+  pageProgress = fraction;
   page.hidden = true;
   page.alt = "Página " + (index + 1) + " de " + pages.length;
   readerStatus.textContent = "Cargando página…";
@@ -277,7 +345,7 @@ function revealPage() {
   page.hidden = false;
   readerStatus.textContent = "";
   sizeReader();
-  canvas.scrollTop = 0;
+  canvas.scrollTop = pageProgress * page.offsetHeight;
   centerReader();
 }
 
@@ -290,14 +358,14 @@ page.addEventListener("error", () => {
 previous.addEventListener("click", () => showPage(current - 1));
 next.addEventListener("click", () => showPage(current + 1));
 readerMode.addEventListener("change", () => {
+  const { index, fraction } = readingPosition();
   const mode = readerMode.value;
   byId("reader-fit-option").hidden = mode === "webtoon";
   byId("reader-page-controls").dir = mode === "manga" ? "rtl" : "ltr";
   page.hidden = true;
   page.removeAttribute("src");
-  webtoonPages.hidden = true;
-  webtoonPages.replaceChildren();
-  showPage(current);
+  clearWebtoon();
+  showPage(index, fraction);
 });
 readerFit.addEventListener("change", () => {
   sizeReader();
@@ -307,22 +375,11 @@ readerFit.addEventListener("change", () => {
 zoomOut.addEventListener("click", () => applyZoom(Math.max(minZoom, zoom - zoomStep)));
 zoomReset.addEventListener("click", () => applyZoom(100));
 zoomIn.addEventListener("click", () => applyZoom(Math.min(maxZoom, zoom + zoomStep)));
-new ResizeObserver(sizeReader).observe(canvas);
+new ResizeObserver(() => {
+  if (canvas.clientWidth) resizeReading();
+}).observe(canvas);
 canvas.addEventListener("scroll", () => {
-  if (reader.hidden || webtoonPages.hidden) return;
-  const top = canvas.scrollTop + readerPadding() + 1;
-  const frames = webtoonPages.children;
-  let first = 0;
-  let last = frames.length - 1;
-  while (first < last) {
-    const middle = Math.ceil((first + last) / 2);
-    if (frames[middle].offsetTop <= top) first = middle;
-    else last = middle - 1;
-  }
-  if (first !== current) {
-    current = first;
-    updateControls();
-  }
+  if (!reader.hidden && !webtoonPages.hidden) syncWebtoonCounter();
 });
 
 function openChapter(chapter) {

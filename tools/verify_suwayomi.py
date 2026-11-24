@@ -135,6 +135,10 @@ def make_fixture(data_dir):
     return digests
 
 
+class GraphQLError(RuntimeError):
+    pass
+
+
 class SuwayomiApi:
     def __init__(self, port):
         self.port = port
@@ -164,15 +168,24 @@ class SuwayomiApi:
             connection.close()
 
     def graphql(self, query, variables=None, *, timeout=10):
-        data = json.loads(self.request(
-            "/api/graphql", {"query": query, "variables": variables or {}}, timeout=timeout
-        ))
+        try:
+            data = json.loads(self.request(
+                "/api/graphql", {"query": query, "variables": variables or {}}, timeout=timeout
+            ))
+        except (UnicodeError, json.JSONDecodeError) as error:
+            raise GraphQLError("Suwayomi respondió con JSON inválido.") from error
+        if not isinstance(data, dict):
+            raise GraphQLError("Suwayomi devolvió una respuesta inesperada.")
         if data.get("errors"):
-            raise RuntimeError(f"GraphQL: {data['errors'][0]['message']}")
+            raise GraphQLError(f"GraphQL: {data['errors'][0]['message']}")
+        if data.get("data") is None:
+            raise GraphQLError("Suwayomi no devolvió datos.")
         return data["data"]
 
-    def wait_until_ready(self, process, started, deadline=75):
+    def wait_until_ready(self, process, started, deadline=75, cancel=None):
         while time.monotonic() - started < deadline:
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError("Se canceló el arranque de Suwayomi.")
             if process.poll() is not None:
                 raise RuntimeError(f"Suwayomi salió durante el arranque ({process.returncode}).")
             try:
@@ -182,7 +195,10 @@ class SuwayomiApi:
                     raise RuntimeError(f"Se esperaba Suwayomi {ENGINE_VERSION}, respondió {version}.")
                 return time.monotonic() - started
             except (OSError, http.client.HTTPException):
-                time.sleep(0.3)
+                if cancel is None:
+                    time.sleep(0.3)
+                else:
+                    cancel.wait(0.3)
         raise RuntimeError("Suwayomi no respondió antes del límite de arranque.")
 
     def read_fixture(self):

@@ -5,7 +5,7 @@ Abre `YomuMihon.exe` en la carpeta `Final`. El programa arranca Suwayomi y lo ci
 ## Leer
 
 - **Abrir capítulo de muestra** abre «La estación de lluvia», un capítulo original de tres páginas.
-- **Importar un capítulo** acepta CBZ y ZIP con imágenes. El nombre del archivo se usa como título. El importador crea un capítulo y conserva cualquier título existente.
+- **Importar un capítulo** acepta CBZ y ZIP con páginas válidas. Se verifica el formato y la decodificación antes de guardar. El nombre del archivo se usa como título. El importador conserva cualquier título existente.
 - **Extensiones en línea** permite cargar el catálogo de Keiyoushi e instalar una extensión elegida. Selecciona la fuente en **Fuente**.
 - Al elegir una fuente, se abre su catálogo con carátulas y títulos. Usa **Anterior** y **Siguiente** para recorrer sus páginas. Al seleccionar una obra puedes consultar sus capítulos. El lector se abre cuando eliges un capítulo.
 - **Descargar capítulo** solicita a Suwayomi guardar las páginas para después. Cuando figure **Disponible sin conexión**, vuelve a abrirlo desde **Descargas**.
@@ -13,6 +13,8 @@ Abre `YomuMihon.exe` en la carpeta `Final`. El programa arranca Suwayomi y lo ci
 - Usa **−** y **+** para cambiar el zoom del 50 % al 300 %. El botón del porcentaje vuelve al 100 %. En Manga y Cómic, **Ajuste** permite llenar el ancho o mostrar la página completa. En Webtoon, las imágenes largas mantienen su ancho y se recorren de arriba abajo.
 
 La instalación de extensiones, la búsqueda en fuentes remotas y la descarga necesitan Internet. Los capítulos importados y descargados se abren desde el disco. Cada extensión tiene su propia compatibilidad con Suwayomi y su fuente.
+
+Al cerrar, el cliente deja de aceptar solicitudes, permite hasta tres segundos para cerrar las que estén en curso y pide a Suwayomi su apagado normal. Una descarga en curso puede quedar pendiente o requerir reintento al volver a abrir. El cliente no cancela la cola ni elimina capítulos completos. Si se pierde la conexión con el motor, vuelve a abrir la aplicación para recuperar la sesión.
 
 ## Datos y dependencias
 

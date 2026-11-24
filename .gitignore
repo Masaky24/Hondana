@@ -4,6 +4,7 @@
 *.swp
 *~
 *.log
+*.log.[0-9]*
 Thumbs.db
 Desktop.ini
 
@@ -27,6 +28,12 @@ obj/
 *.[dD][lL][lL]
 *.[mM][sS][iI]
 *.jar
+*.class
+*.pyd
+*.whl
+*.nupkg
+*.apk
+*.zip
 
 # Credenciales y variables de entorno privadas
 .env
@@ -63,6 +70,11 @@ backups/
 *.tachibk
 *.tachibk.gz
 *.proto.gz
+/datos-cliente/
+/runtime/
+/pruebas/
+perfil-webview/
+.yomu.lock
 
 # Lanzador Java compilado
 /desktop/jvm-classes/

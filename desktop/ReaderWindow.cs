@@ -14,7 +14,8 @@ internal sealed class ReaderWindow : Form
     private readonly Label status;
     private WebView2 view;
     private Process bridge;
-    private Task<string> errors;
+    private readonly StringBuilder errors = new StringBuilder();
+    private Task stopTask;
     private bool closing;
     private bool canClose;
 
@@ -62,12 +63,20 @@ internal sealed class ReaderWindow : Form
                 StandardErrorEncoding = Encoding.UTF8
             };
             bridge = Process.Start(info);
-            errors = bridge.StandardError.ReadToEndAsync();
-            string address = await bridge.StandardOutput.ReadLineAsync();
+            Process started = bridge;
+            started.ErrorDataReceived += RememberBridgeError;
+            started.BeginErrorReadLine();
+            Task<string> readiness = started.StandardOutput.ReadLineAsync();
+            if (await Task.WhenAny(readiness, Task.Delay(90000)) != readiness)
+                throw new TimeoutException("Suwayomi no terminó de iniciar. Vuelve a abrir Yomu-Mihon.");
+            string address = await readiness;
             if (closing)
                 return;
             if (address == null)
-                throw new InvalidOperationException((await errors).Trim());
+            {
+                await Task.Run(() => started.WaitForExit(1200));
+                throw new InvalidOperationException(BridgeErrors());
+            }
             Uri local;
             if (!Uri.TryCreate(address, UriKind.Absolute, out local) ||
                 local.Scheme != Uri.UriSchemeHttp || local.Host != "127.0.0.1" ||
@@ -118,6 +127,24 @@ internal sealed class ReaderWindow : Form
         await StopBridge();
     }
 
+    private void RememberBridgeError(object sender, DataReceivedEventArgs args)
+    {
+        if (args.Data == null)
+            return;
+        lock (errors)
+        {
+            errors.AppendLine(args.Data);
+            if (errors.Length > 8192)
+                errors.Remove(0, errors.Length - 8192);
+        }
+    }
+
+    private string BridgeErrors()
+    {
+        lock (errors)
+            return errors.ToString().Trim();
+    }
+
     private async void CloseReader(object sender, FormClosingEventArgs args)
     {
         if (canClose)
@@ -135,7 +162,14 @@ internal sealed class ReaderWindow : Form
         Close();
     }
 
-    private async Task StopBridge()
+    private Task StopBridge()
+    {
+        if (stopTask == null)
+            stopTask = StopOwnedBridge();
+        return stopTask;
+    }
+
+    private async Task StopOwnedBridge()
     {
         Process process = bridge;
         if (process == null)
@@ -143,15 +177,26 @@ internal sealed class ReaderWindow : Form
         bridge = null;
         try
         {
-            process.StandardInput.Close();
-            await Task.Run(() => process.WaitForExit());
-            if (closing && process.ExitCode != 0)
+            await Task.Run(() =>
             {
-                string detail = (await errors).Trim();
-                MessageBox.Show(this, String.IsNullOrWhiteSpace(detail)
-                    ? "Suwayomi terminó con un error." : detail,
-                    "Yomu-Mihon", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
+                try { process.StandardInput.Close(); }
+                catch (IOException) { }
+                if (!process.WaitForExit(22000))
+                {
+                    if (!process.HasExited)
+                    {
+                        try { process.Kill(); }
+                        catch (InvalidOperationException) { }
+                    }
+                    process.WaitForExit(1000);
+                }
+            });
+        }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            // Record failure to close the process owned by this window.
+            lock (errors)
+                errors.AppendLine(error.Message);
         }
         finally
         {

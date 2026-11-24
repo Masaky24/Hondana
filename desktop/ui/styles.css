@@ -37,8 +37,9 @@ h1, h2, p { margin: 0; }
 h1 { font-size: 19px; }
 #engine-status { color: var(--muted); font-size: 13px; }
 .workspace { display: grid; grid-template-columns: minmax(235px, 305px) minmax(0, 1fr); min-height: calc(100vh - 64px); }
-.catalog { background: var(--panel); padding: 22px 16px; border-right: 1px solid var(--line); }
-form { display: grid; gap: 7px; }
+.catalog { background: var(--panel); padding: 22px 16px; border-right: 1px solid var(--line); min-width: 0; }
+form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.catalog select { width: 100%; min-width: 0; }
 label { font-size: 13px; font-weight: 600; }
 label[for="query"] { margin-top: 8px; }
 button, select, input {
@@ -100,6 +101,7 @@ input { min-width: 0; flex: 1; }
   color: var(--muted);
 }
 .canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.canvas:has(.webtoon-pages:not([hidden])) { overflow-anchor: none; }
 .reader-sheet {
   display: flex;
   flex-direction: column;
@@ -131,6 +133,7 @@ input { min-width: 0; flex: 1; }
   height: 100%;
   object-fit: contain;
 }
+.webtoon-frame button { align-self: start; margin-top: 12px; }
 @media (max-width: 640px) {
   .workspace { grid-template-columns: 1fr; }
   .catalog { border-right: none; border-bottom: 1px solid var(--line); }

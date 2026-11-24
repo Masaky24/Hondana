@@ -11,6 +11,8 @@ Es un proyecto personal, no comercial, con un presupuesto de $0 y con la posibil
 - [Uso del cliente provisional](docs/CLIENTE_PROVISIONAL.md)
 - [Especificación inicial](docs/ESPECIFICACION.md)
 - [Prueba de integración con Suwayomi en Windows](docs/PRUEBA_SUWAYOMI.md)
+- [Compilación reproducible del portátil](docs/COMPILACION.md)
+- [Pruebas de regresión](tests/README.md)
 
 ## Proyectos de referencia
 

@@ -3,20 +3,24 @@
 
 from argparse import ArgumentParser
 from collections import OrderedDict
+from contextlib import contextmanager
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import re
 import secrets
 import shutil
+from socket import SHUT_RDWR
 import sys
-from threading import Lock, Thread
+from tempfile import SpooledTemporaryFile
+from threading import Condition, Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
 from desktop.engine import Engine
 from desktop.import_book import import_chapter
-from tools.verify_suwayomi import HOST, SuwayomiApi
+from tools.verify_suwayomi import HOST, GraphQLError, SuwayomiApi
 
 
 APP_ROOT = Path(__file__).resolve().parent
@@ -28,6 +32,30 @@ ASSETS = {
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"}
 MAX_IMAGE = 32 * 1024 * 1024
 KEIYOUSHI = "https://github.com/keiyoushi/extensions/raw/repo/index.pb"
+IMAGE_BLOCK = 64 * 1024
+MAX_ACTIVE_REQUESTS = 12
+ENGINE_EXCEPTIONS = (RuntimeError, OSError, http.client.HTTPException, KeyError, TypeError)
+
+
+def motor_error(error, route):
+    detail = str(error).partition("\n")[0].casefold()
+    if route == "client/search" and isinstance(error, GraphQLError) and "no search" in detail:
+        return 501, "search_unsupported", "Esta fuente no admite búsqueda por título. Abre su catálogo."
+    if isinstance(error, TimeoutError) or any(text in detail for text in ("timed out", "timeout")):
+        return 504, "timeout", "La solicitud superó el tiempo de espera. Intenta de nuevo."
+    if isinstance(error, (ConnectionError, http.client.RemoteDisconnected)):
+        return 503, "engine_unavailable", "Se perdió la conexión con Suwayomi. Vuelve a abrir Yomu-Mihon."
+    if isinstance(error, GraphQLError) and any(text in detail for text in (
+        "cloudflare bypass currently disabled", "http error 403", "http error 451", "access denied",
+    )):
+        return 403, "source_access", "La fuente restringe esta solicitud. Prueba otra fuente disponible."
+    if any(text in detail for text in ("cef", "webview", "chromium")):
+        return 502, "engine_webview", "El visor web de Suwayomi no está listo. Intenta abrir el capítulo de nuevo."
+    if isinstance(error, GraphQLError) and any(text in detail for text in (
+        "failed to connect", "connection refused", "unknownhost", "unable to resolve host", "connection reset",
+    )):
+        return 502, "source_connection", "Suwayomi no pudo conectarse a la fuente. Comprueba Internet e intenta de nuevo."
+    return 502, "engine_error", "Suwayomi no pudo completar la operación. Intenta de nuevo."
 
 
 def prepare_demo(directory):
@@ -47,11 +75,12 @@ def prepare_demo(directory):
 
 
 class ReaderApi:
-    def __init__(self, port, prefix):
+    def __init__(self, port, prefix, temp_dir):
         self.engine = SuwayomiApi(port)
         self.prefix = prefix
         self.pages = OrderedDict()
         self.lock = Lock()
+        self.temp_dir = temp_dir
 
     def sources(self):
         rows = self.engine.graphql("{ sources { nodes { id displayName } } }")["sources"]["nodes"]
@@ -190,6 +219,7 @@ class ReaderApi:
     def cover(self, manga_id):
         return self.fetch_image(f"/api/v1/manga/{manga_id}/thumbnail", 8 * 1024 * 1024)
 
+    @contextmanager
     def fetch_image(self, path, limit):
         connection = http.client.HTTPConnection(HOST, self.engine.port, timeout=15)
         try:
@@ -198,10 +228,23 @@ class ReaderApi:
             kind = response.headers.get_content_type()
             if response.status != 200 or kind not in IMAGE_TYPES:
                 raise RuntimeError("El motor no devolvió una imagen compatible.")
-            image = response.read(limit + 1)
-            if len(image) > limit:
-                raise RuntimeError("La imagen excede el tamaño admitido.")
-            return image, kind
+            length = response.length
+            if length is not None:
+                if not 1 <= length <= limit:
+                    raise RuntimeError("La imagen excede el tamaño admitido o está vacía.")
+                yield response, kind, length
+                return
+            # Preserve size validation before replying when the engine sends a chunked body.
+            with SpooledTemporaryFile(max_size=512 * 1024, dir=self.temp_dir) as content:
+                while block := response.read(IMAGE_BLOCK):
+                    content.write(block)
+                    if content.tell() > limit:
+                        raise RuntimeError("La imagen excede el tamaño admitido.")
+                length = content.tell()
+                if not length:
+                    raise RuntimeError("El motor devolvió una imagen vacía.")
+                content.seek(0)
+                yield content, kind, length
         finally:
             connection.close()
 
@@ -216,30 +259,56 @@ class ReaderHandler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
+    def headers_for(self, status, length, kind, cache):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", cache)
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         "img-src 'self'; connect-src 'self'; base-uri 'none'; "
+                         "form-action 'none'; frame-ancestors 'none'")
+        self.end_headers()
+
     def reply(self, status, body, kind, *, cache="no-store"):
         try:
-            self.send_response(status)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", cache)
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy",
-                             "default-src 'none'; script-src 'self'; style-src 'self'; "
-                             "img-src 'self'; connect-src 'self'; base-uri 'none'; "
-                             "form-action 'none'; frame-ancestors 'none'")
-            self.end_headers()
+            self.headers_for(status, len(body), kind, cache)
             self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        except OSError:
             return
+
+    def reply_image(self, source, cache="no-store"):
+        with source as (image, kind, length):
+            try:
+                self.headers_for(200, length, kind, cache)
+                shutil.copyfileobj(image, self.wfile, IMAGE_BLOCK)
+            except (OSError, http.client.IncompleteRead):
+                # Once headers are sent, an interrupted image is retried by the reader.
+                self.close_connection = True
 
     def reply_json(self, status, data):
         self.reply(status, json.dumps(data, ensure_ascii=False).encode("utf-8"),
                    "application/json; charset=utf-8")
 
+    def reply_motor_error(self, error, route):
+        status, code, message = motor_error(error, route)
+        print(f"Solicitud al motor ({code}): {str(error).partition(chr(10))[0][:500]}",
+              file=sys.stderr, flush=True)
+        self.reply_json(status, {"code": code, "error": message})
+
+    def motor_ready(self):
+        if self.server.engine.process.poll() is not None:
+            self.reply_json(503, {"code": "engine_unavailable",
+                                 "error": "Suwayomi se detuvo. Vuelve a abrir Yomu-Mihon."})
+            return False
+        return True
+
     def do_POST(self):
         self.connection.settimeout(30)
         expected_host = f"{HOST}:{self.server.server_port}"
+        route = ""
         try:
             target = urlsplit(self.path)
             if (self.headers.get("Host") != expected_host
@@ -253,8 +322,17 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 if self.headers.get_content_type() != "application/octet-stream":
                     raise ValueError("Formato de envío incompatible.")
                 size = int(self.headers.get("Content-Length", "0"))
-                title = import_chapter(self.server.data_dir, params.get("name", [""])[0], self.rfile, size)
+                if not self.server.import_lock.acquire(blocking=False):
+                    self.reply_json(409, {"error": "Espera a que termine la importación actual."})
+                    return
+                try:
+                    title = import_chapter(self.server.data_dir, params.get("name", [""])[0], self.rfile,
+                                           size, self.server.stopping)
+                finally:
+                    self.server.import_lock.release()
                 self.reply_json(201, {"title": title})
+            elif not self.motor_ready():
+                return
             elif route == "client/extensions":
                 self.reply_json(200, self.server.api.extension_catalog())
             elif route == "client/install":
@@ -264,22 +342,23 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 self.reply_json(200, self.server.api.enqueue_download(chapter))
             else:
                 self.reply_json(404, {"error": "Recurso no disponible."})
-        except (BrokenPipeError, ConnectionResetError):
-            return
         except FileExistsError as error:
             self.reply_json(409, {"error": str(error)})
         except ValueError as error:
             self.reply_json(400, {"error": str(error)})
-        except (RuntimeError, http.client.HTTPException, KeyError) as error:
-            print(f"Solicitud al motor: {error}", file=sys.stderr, flush=True)
-            self.reply_json(502, {"error": "Suwayomi no pudo completar la solicitud. Intenta de nuevo."})
-        except OSError as error:
-            print(f"Importación local: {error}", file=sys.stderr, flush=True)
-            self.reply_json(500, {"error": "No se pudo guardar el capítulo. Comprueba el espacio y los permisos."})
+        except ENGINE_EXCEPTIONS as error:
+            if route == "client/import" and isinstance(error, OSError):
+                if isinstance(error, InterruptedError):
+                    self.reply_json(503, {"error": str(error)})
+                else:
+                    self.reply_json(500, {"error": "No se pudo guardar el capítulo. Comprueba el espacio y los permisos."})
+            else:
+                self.reply_motor_error(error, route)
 
     def do_GET(self):
         self.connection.settimeout(20)
         host = f"{HOST}:{self.server.server_port}"
+        route = ""
         try:
             target = urlsplit(self.path)
             if (self.headers.get("Host") != host or target.netloc
@@ -293,6 +372,8 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 return
             params = parse_qs(target.query, max_num_fields=5)
             api = self.server.api
+            if not self.motor_ready():
+                return
             if route == "client/sources":
                 result = api.sources()
             elif route == "client/search":
@@ -319,35 +400,66 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 manga = bounded_id(params.get("manga", [""])[0], 2**31 - 1)
                 if manga < 1:
                     raise ValueError("Identificador de manga inválido.")
-                image, kind = api.cover(manga)
-                self.reply(200, image, kind, cache="private, max-age=600")
+                self.reply_image(api.cover(manga), cache="private, max-age=600")
                 return
             elif route == "client/image":
-                image, kind = api.image(params.get("key", [""])[0])
-                self.reply(200, image, kind)
+                self.reply_image(api.image(params.get("key", [""])[0]))
                 return
             else:
                 self.reply_json(404, {"error": "Recurso no disponible."})
                 return
             self.reply_json(200, result)
-        except (BrokenPipeError, ConnectionResetError):
-            return
         except ValueError as error:
             self.reply_json(400, {"error": str(error)})
-        except (RuntimeError, OSError, http.client.HTTPException, KeyError, TypeError) as error:
-            print(f"Solicitud al motor: {error}", file=sys.stderr, flush=True)
-            detail = str(error).partition("\n")[0].lower()
-            if any(marker in detail for marker in ("cef", "webview", "chromium")):
-                message = "El visor web de Suwayomi no está listo. La primera descarga puede tardar. Intenta abrir el capítulo de nuevo."
-            elif isinstance(error, TimeoutError):
-                message = "Suwayomi tardó demasiado en responder. Intenta de nuevo."
-            else:
-                message = "Suwayomi no pudo completar la solicitud. Intenta de nuevo."
-            self.reply_json(502, {"error": message})
+        except ENGINE_EXCEPTIONS as error:
+            self.reply_motor_error(error, route)
 
 
 class DesktopServer(ThreadingHTTPServer):
-    daemon_threads = False
+    daemon_threads = True
+
+    def __init__(self, address, handler, engine, stopping):
+        super().__init__(address, handler)
+        self.engine = engine
+        self.stopping = stopping
+        self.import_lock = Lock()
+        self.requests = set()
+        self.changed = Condition()
+
+    def process_request(self, request, address):
+        with self.changed:
+            if len(self.requests) < MAX_ACTIVE_REQUESTS and not self.stopping.is_set():
+                self.requests.add(request)
+                super().process_request(request, address)
+                return
+        try:
+            request.settimeout(0.2)
+            body = b'{"code":"busy","error":"Hay varias solicitudes en curso. Intenta de nuevo."}'
+            request.sendall(
+                b"HTTP/1.0 503 Service Unavailable\r\nRetry-After: 1\r\nContent-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body
+            )
+        except OSError:
+            pass
+        self.shutdown_request(request)
+
+    def process_request_thread(self, request, address):
+        try:
+            request.settimeout(20)
+            super().process_request_thread(request, address)
+        finally:
+            with self.changed:
+                self.requests.discard(request)
+                self.changed.notify_all()
+
+    def finish_requests(self):
+        with self.changed:
+            self.changed.wait_for(lambda: not self.requests, timeout=3)
+            for request in self.requests:
+                try:
+                    request.shutdown(SHUT_RDWR)
+                except OSError:
+                    continue
 
 
 def main():
@@ -355,21 +467,34 @@ def main():
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
     args = parser.parse_args()
+    stopping = Event()
+
+    def watch_parent():
+        try:
+            os.read(sys.stdin.fileno(), 1)
+        finally:
+            stopping.set()
+
+    Thread(target=watch_parent, daemon=True).start()
     with Engine(args.bundle, args.data) as engine:
         prepare_demo(engine.data_dir)
-        port = engine.start()
-        with DesktopServer((HOST, 0), ReaderHandler) as server:
+        try:
+            port = engine.start(stopping)
+        except InterruptedError:
+            return
+        with DesktopServer((HOST, 0), ReaderHandler, engine, stopping) as server:
             server.prefix = f"/{secrets.token_urlsafe(24)}/"
-            server.api = ReaderApi(port, server.prefix)
+            server.api = ReaderApi(port, server.prefix, engine.data_dir / "tmp")
             server.data_dir = engine.data_dir
             worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.2})
             worker.start()
             try:
                 print(f"http://{HOST}:{server.server_port}{server.prefix}", flush=True)
-                sys.stdin.buffer.read(1)
+                stopping.wait()
             finally:
                 server.shutdown()
                 worker.join()
+                server.finish_requests()
 
 
 if __name__ == "__main__":
