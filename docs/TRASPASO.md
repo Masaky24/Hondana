@@ -82,7 +82,13 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
 ## Pendientes, por orden
 
 1. HECHO: procesos y cierre verificados.
-2. Instalar Git desde la fuente oficial, con permiso del usuario. Hacer commit del trabajo
+2. HECHO (13/12/2026): Git 2.56.1 (winget, hash verificado, firma válida) en
+   `C:\Program Files\Git`. Identidad local del repositorio: «Yomu-Mihon development» con correo
+   noreply. `core.autocrlf=false` local. Commit `2f1a3af`. Candidata trazable:
+   `work/candidata-v020-2f1a3af` (`0.2.0-dev.1+2f1a3afee8fc`), con unitarias, modos-lector y
+   sesión larga verdes. `work/candidata-v020` (sin-git) queda obsoleta; consultar al usuario
+   antes de moverla a `extras`.
+   Texto original del pendiente: instalar Git desde la fuente oficial, con permiso del usuario. Hacer commit del trabajo
    (base `044251d`) y volver a compilar para que la versión sea trazable.
 3. HECHO: pruebas reescritas y pasando (ver «Segunda tanda»). Falta añadir pruebas de
    categorías, Novedades y actualización de la biblioteca.
