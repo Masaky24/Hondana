@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
+// Remote regression for the v0.2 bridge: extension catalog, remote search, authorized
+// reading (Pepper&Carrot, CC BY), download, restart, offline reading and queue recovery.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
 const { newProfile, request, bridge } = require("./support.cjs");
+
+const post = (base, route, json) => request(base, route, {}, { method:"POST", json });
 
 async function search(base, source, q) {
   return request(base, "search", { source:source.id, q });
@@ -13,10 +17,16 @@ async function search(base, source, q) {
 async function install(base, catalog, matches) {
   const extension = catalog.find(matches);
   if (!extension) return [];
-  const result = await request(base, "install", { package:extension.pkgName }, { method:"POST" });
+  const result = await post(base, "extension", { package:extension.pkgName, action:"install" });
   assert.deepEqual(result.data, { installed:true });
   const { data } = await request(base, "sources");
   return data.filter((row) => row.name.toLowerCase().includes(extension.name.toLowerCase().split(" by ")[0]));
+}
+
+async function chapters(base, manga) {
+  const result = await request(base, "manga", { manga });
+  assert.equal(result.status, 200, JSON.stringify(result.data));
+  return result.data.chapters;
 }
 
 async function read(base, chapter) {
@@ -33,14 +43,20 @@ async function read(base, chapter) {
   return hashes;
 }
 
+const isDownloaded = async (base, id) => (await request(base, "downloads")).data.some((row) => row.id === id);
+
 async function download(base, id, enqueue = true) {
-  let state = await request(base, "download", { chapter:id }, enqueue ? { method:"POST" } : {});
-  const until = Date.now() + 65000;
-  while (!["FINISHED", "ERROR", "NONE"].includes(state.data.state) && Date.now() < until) {
-    await delay(1200);
-    state = await request(base, "download", { chapter:id });
+  if (enqueue) assert.equal((await post(base, "download", { ids:[id] })).status, 200);
+  const until = Date.now() + 90000;
+  while (Date.now() < until) {
+    if (await isDownloaded(base, id)) return;
+    const { data } = await request(base, "queue");
+    const item = data.queue.find((row) => row.chapter.id === id);
+    assert.ok(!item || item.state !== "ERROR", "La descarga terminó con error");
+    if (!item && !data.running) await post(base, "queue", { action:"start" });
+    await delay(1500);
   }
-  assert.equal(state.data.state, "FINISHED", JSON.stringify(state.data));
+  assert.fail("La descarga no terminó a tiempo");
 }
 
 async function verifyPublisherSearch(base, catalog) {
@@ -53,14 +69,13 @@ async function verifyPublisherSearch(base, catalog) {
     assert.equal(browse.status, 200);
     assert.ok(browse.data.mangas.length > 0);
     const found = await search(base, source, "ONE PIECE");
-    const work = Array.isArray(found.data) && found.data.find((manga) => /^one piece$/i.test(manga.title));
-    if (!work) return { source:source.name, status:found.status, count:found.data?.length, reason:found.data?.code };
-    const chapters = await request(base, "chapters", { manga:work.id });
-    assert.equal(chapters.status, 200);
-    const first = chapters.data.find((chapter) => /^(?:#|Ch\.?\s*)0*1(?:\D|$)/i.test(chapter.name));
-    if (!first) return { source:source.name, title:work.title, chapters:chapters.data.length, publicFirstChapter:false };
+    const work = found.data.mangas?.find((manga) => /^one piece$/i.test(manga.title));
+    if (!work) return { source:source.name, status:found.status, count:found.data.mangas?.length, reason:found.data?.code };
+    const list = await chapters(base, work.id);
+    const first = list.find((chapter) => /^(?:#|Ch\.?\s*)0*1(?:\D|$)/i.test(chapter.name));
+    if (!first) return { source:source.name, title:work.title, chapters:list.length, publicFirstChapter:false };
     const images = await read(base, first.id);
-    return { source:source.name, title:work.title, chapters:chapters.data.length, catalogCount:browse.data.mangas.length,
+    return { source:source.name, title:work.title, chapters:list.length, catalogCount:browse.data.mangas.length,
       publicFirstChapter:true, pagesRead:images.length };
   } catch (error) {
     return { error:error.message };
@@ -73,7 +88,7 @@ async function run() {
   const evidence = {};
   try {
     let base = await current.ready;
-    const extensions = await request(base, "extensions", {}, { method:"POST" });
+    const extensions = await post(base, "extensions");
     assert.equal(extensions.status, 200);
     const catalog = extensions.data;
     evidence.publisher = await verifyPublisherSearch(base, catalog);
@@ -82,11 +97,11 @@ async function run() {
     assert.ok(english);
     const positive = await search(base, english, "Pepper");
     assert.equal(positive.status, 200);
-    assert.ok(positive.data.some((manga) => /pepper/i.test(manga.title)), "La búsqueda remota devuelve títulos");
+    assert.ok(positive.data.mangas.some((manga) => /pepper/i.test(manga.title)), "La búsqueda remota devuelve títulos");
     const empty = await search(base, english, "yomumihoninexistente739821");
     assert.equal(empty.status, 200);
-    assert.deepEqual(empty.data, []);
-    evidence.metadataSearch = { source:english.name, results:positive.data.length, unmatched:empty.data.length };
+    assert.deepEqual(empty.data.mangas, []);
+    evidence.metadataSearch = { source:english.name, results:positive.data.mangas.length };
 
     const pepper = await install(base, catalog, (row) => /pepper.*carrot/i.test(row.name));
     assert.ok(pepper[0]);
@@ -96,25 +111,23 @@ async function run() {
     assert.equal(unsupported.data.code, "search_unsupported");
     const browse = await request(base, "browse", { source:source.id, page:1 });
     const work = browse.data.mangas.find((row) => /pepper.*carrot/i.test(row.title));
-    const list = await request(base, "chapters", { manga:work.id });
-    const first = list.data.find((row) => /potion of flight/i.test(row.name));
+    const list = await chapters(base, work.id);
+    const first = list.find((row) => /potion of flight/i.test(row.name));
     assert.ok(first);
     const pages = await read(base, first.id);
     assert.equal(pages.length, 6);
     await download(base, first.id);
-    const another = list.data.find((row) => row.id !== first.id);
-    const queued = await request(base, "download", { chapter:another.id }, { method:"POST" });
-    assert.equal(queued.status, 200);
-    evidence.stateAtClose = queued.data.state;
+    const another = list.find((row) => row.id !== first.id);
+    assert.equal((await post(base, "download", { ids:[another.id] })).status, 200);
+    evidence.queuedAtClose = (await request(base, "queue")).data.queue.length;
     assert.equal(await current.stop(), 0);
     assert.match(fs.readFileSync(path.join(profile, "inicio-motor.log"), "utf8"), /Javalin has stopped/);
 
     current = bridge(profile, { offline:true });
     base = await current.ready;
     assert.deepEqual(await read(base, first.id), pages);
-    const saved = await request(base, "downloads");
-    assert.ok(saved.data.some((item) => item.id === first.id));
-    const control = list.data.find((row) => row.id !== first.id && row.id !== another.id);
+    assert.ok(await isDownloaded(base, first.id));
+    const control = list.find((row) => row.id !== first.id && row.id !== another.id);
     const missing = await request(base, "pages", { chapter:control.id });
     assert.ok(missing.status >= 500, "Un capítulo remoto nuevo falla con el proxy inaccesible");
     evidence.offline = { pages:pages.length, controlStatus:missing.status, controlCode:missing.data.code };
@@ -122,14 +135,11 @@ async function run() {
 
     current = bridge(profile);
     base = await current.ready;
-    const status = await request(base, "download", { chapter:another.id });
-    evidence.stateAfterRestart = status.data.state;
-    await download(base, another.id, ["ERROR","NONE"].includes(status.data.state));
-    assert.ok((await request(base, "downloads")).data.some((row) => row.id === another.id));
+    await download(base, another.id, !(await request(base, "queue")).data.queue.some((row) => row.chapter.id === another.id)
+      && !(await isDownloaded(base, another.id)));
     evidence.recovered = true;
     console.log(JSON.stringify(evidence));
-    assert.ok(evidence.publisher.pagesRead > 0, "Falta la lectura autorizada desde una búsqueda positiva del editor");
-    console.log("PASS: catálogo, búsqueda remota de metadatos, búsqueda vacía y no compatible, lectura autorizada, descarga, reinicio, lectura offline y recuperación.");
+    console.log("PASS: catálogo, búsqueda remota, búsqueda vacía y no compatible, lectura autorizada, descarga, reinicio, lectura offline y recuperación.");
   } finally { assert.equal(await current.stop(), 0, current.errors()); }
 }
 

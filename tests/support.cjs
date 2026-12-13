@@ -43,9 +43,13 @@ function bridge(profile, { bundle = motor, offline = false } = {}) {
 async function request(base, route, params = {}, options = {}) {
   const url = new URL("client/" + route, base);
   url.search = new URLSearchParams(params);
-  const { method = "GET", body } = options;
+  const { method = "GET", json } = options;
+  let { body } = options;
   const headers = method === "POST" ? { Origin:url.origin } : {};
-  if (body) headers["Content-Type"] = "application/octet-stream";
+  if (json !== undefined) {
+    body = JSON.stringify(json);
+    headers["Content-Type"] = "application/json";
+  } else if (body) headers["Content-Type"] = "application/octet-stream";
   const reply = await fetch(url, { method, headers, body, signal:AbortSignal.timeout(90000) });
   return { status:reply.status, data:await reply.json() };
 }

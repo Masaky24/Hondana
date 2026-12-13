@@ -4,112 +4,59 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Yomu-Mihon</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <script src="app.js" type="module"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">Y</span><h1>Yomu-Mihon</h1></div>
-    <p id="engine-status" role="status">Conectando con Suwayomi…</p>
-  </header>
-  <main class="workspace">
-    <aside class="catalog" aria-label="Catálogo">
-      <section class="quick-start" aria-labelledby="quick-title">
-        <h2 id="quick-title">Empezar a leer</h2>
-        <button id="demo" type="button" disabled>Abrir capítulo de muestra</button>
-        <label for="chapter-file">Importar un capítulo</label>
-        <input id="chapter-file" type="file" accept=".cbz,.zip" aria-describedby="import-help" disabled>
-        <p id="import-help" class="muted">Archivo CBZ o ZIP con imágenes, hasta 256 MB.</p>
-        <p id="import-status" role="status" class="muted"></p>
-      </section>
-      <form id="search-form" aria-label="Buscar títulos">
-        <label for="source">Fuente</label>
-        <select id="source" required disabled></select>
-        <label for="query">Título</label>
-        <div class="search-row">
-          <input id="query" type="search" placeholder="Buscar un título" required maxlength="150" autocomplete="off">
-          <button id="search" type="submit" disabled>Buscar</button>
-        </div>
-        <button id="browse" type="button" hidden>Volver al catálogo</button>
-      </form>
-      <p id="search-status" role="status" class="muted"></p>
-      <ul id="results" class="entries" aria-label="Resultados"></ul>
-      <section id="chapter-list" aria-labelledby="book-title" hidden>
-        <h2 id="book-title" tabindex="-1"></h2>
-        <p id="chapter-status" role="status" class="muted"></p>
-        <ul id="chapters" class="entries" aria-label="Capítulos"></ul>
-      </section>
-      <details id="extensions">
-        <summary>Extensiones en línea</summary>
-        <p class="muted">El catálogo de Keiyoushi ofrece extensiones. Cada extensión se conecta a su propia fuente.</p>
-        <button id="load-extensions" type="button">Cargar catálogo de Keiyoushi</button>
-        <label for="extension-filter">Filtrar extensiones</label>
-        <input id="extension-filter" type="search" placeholder="Nombre o idioma" disabled>
-        <p id="extension-status" role="status" class="muted"></p>
-        <ul id="extension-entries" class="entries" aria-label="Extensiones de Keiyoushi"></ul>
-      </details>
-      <details id="downloads">
-        <summary>Descargas</summary>
-        <p id="downloads-status" role="status" class="muted"></p>
-        <ul id="downloaded-entries" class="entries" aria-label="Capítulos descargados"></ul>
-      </details>
-    </aside>
-    <section id="catalog-view" class="source-catalog" aria-labelledby="catalog-title" hidden>
-      <header class="reader-bar">
-        <h2 id="catalog-title" tabindex="-1">Catálogo de la fuente</h2>
-        <nav aria-label="Páginas del catálogo" class="page-controls">
-          <button id="catalog-prev" type="button" aria-disabled="true">Anterior</button>
-          <span id="catalog-page">Página 1</span>
-          <button id="catalog-next" type="button" aria-disabled="true">Siguiente</button>
-        </nav>
-      </header>
-      <div class="source-catalog-body">
-        <p id="catalog-status" role="status"></p>
-        <button id="catalog-retry" type="button" hidden>Reintentar</button>
-        <ul id="catalog-entries" class="entries" aria-label="Títulos de la fuente"></ul>
+  <div class="app" id="app">
+    <nav class="rail" aria-label="Secciones">
+      <div class="rail-brand" aria-hidden="true"><img src="icon.svg" alt="" width="34" height="34"></div>
+      <a class="rail-item" href="#/biblioteca" data-section="biblioteca"><span class="ico" data-icon="library"></span><span>Biblioteca</span></a>
+      <a class="rail-item" href="#/novedades" data-section="novedades"><span class="ico" data-icon="updates"></span><span>Novedades</span><b class="rail-badge" id="updates-badge" hidden></b></a>
+      <a class="rail-item" href="#/historial" data-section="historial"><span class="ico" data-icon="history"></span><span>Historial</span></a>
+      <a class="rail-item" href="#/explorar" data-section="explorar"><span class="ico" data-icon="explore"></span><span>Explorar</span></a>
+      <a class="rail-item" href="#/descargas" data-section="descargas"><span class="ico" data-icon="download"></span><span>Descargas</span><b class="rail-badge" id="queue-badge" hidden></b></a>
+      <span class="rail-spacer"></span>
+      <a class="rail-item" href="#/mas" data-section="mas"><span class="ico" data-icon="more"></span><span>Más</span></a>
+      <span class="engine-dot" id="engine-dot" title="Conectando con Suwayomi…" role="status" aria-label="Conectando con Suwayomi…"></span>
+    </nav>
+    <main class="view" id="view" tabindex="-1" aria-live="polite"></main>
+  </div>
+
+  <section class="reader" id="reader" hidden aria-label="Lector">
+    <div class="reader-stage" id="reader-stage" tabindex="0"></div>
+    <div class="reader-hint" id="reader-hint" role="status"></div>
+    <header class="reader-top" id="reader-top">
+      <button type="button" class="icon-btn" id="reader-back" aria-label="Volver" title="Volver (Esc)"><span class="ico" data-icon="back"></span></button>
+      <div class="reader-titles">
+        <strong id="reader-manga"></strong>
+        <span id="reader-chapter"></span>
       </div>
-    </section>
-    <section id="reader" class="reader" aria-labelledby="chapter-title">
-      <header class="reader-bar chapter-bar">
-        <button id="back-to-catalog" type="button" hidden>Volver al catálogo</button>
-        <h2 id="chapter-title">Lector</h2>
-        <div class="download-actions"><button id="download" type="button" hidden>Descargar capítulo</button><span id="download-status" role="status"></span></div>
-      </header>
-      <div class="reader-tools">
-        <div class="reader-option">
-          <label for="reader-mode">Modo</label>
-          <select id="reader-mode">
-            <option value="manga">Manga</option>
-            <option value="comic" selected>Cómic</option>
-            <option value="webtoon">Webtoon</option>
-          </select>
+      <button type="button" class="icon-btn" id="reader-bookmark" aria-label="Marcador" aria-pressed="false" title="Marcar capítulo (B)"><span class="ico" data-icon="bookmark"></span></button>
+      <button type="button" class="icon-btn" id="reader-fullscreen" aria-label="Pantalla completa" title="Pantalla completa (F)"><span class="ico" data-icon="fullscreen"></span></button>
+    </header>
+    <footer class="reader-bottom" id="reader-bottom">
+      <div class="reader-slider-row">
+        <button type="button" class="icon-btn" id="reader-prev-ch" aria-label="Capítulo anterior" title="Capítulo anterior ([)"><span class="ico" data-icon="skip-prev"></span></button>
+        <div class="slider-pill">
+          <span id="reader-page-now">1</span>
+          <input type="range" id="reader-slider" min="1" max="1" value="1" aria-label="Página">
+          <span id="reader-page-total">1</span>
         </div>
-        <div id="reader-fit-option" class="reader-option">
-          <label for="reader-fit">Ajuste</label>
-          <select id="reader-fit">
-            <option value="width">Al ancho</option>
-            <option value="page">Página completa</option>
-          </select>
-        </div>
-        <div class="zoom-controls" role="group" aria-label="Zoom">
-          <button id="zoom-out" type="button" aria-label="Alejar" disabled>−</button>
-          <button id="zoom-reset" type="button" aria-label="Restablecer zoom, 100 %" disabled>100 %</button>
-          <button id="zoom-in" type="button" aria-label="Acercar" disabled>+</button>
-        </div>
-        <nav aria-label="Páginas" id="reader-page-controls" class="page-controls">
-          <button id="previous" type="button" disabled>Anterior</button>
-          <span id="counter" role="status">—</span>
-          <button id="next" type="button" disabled>Siguiente</button>
-        </nav>
+        <button type="button" class="icon-btn" id="reader-next-ch" aria-label="Capítulo siguiente" title="Capítulo siguiente (])"><span class="ico" data-icon="skip-next"></span></button>
       </div>
-      <div id="reader-canvas" class="canvas" role="region" aria-label="Área de lectura" tabindex="0">
-        <div id="reader-sheet" class="reader-sheet">
-          <p id="reader-status" role="status">Abre la muestra o importa un capítulo.</p>
-          <img id="page" alt="" hidden>
-          <div id="webtoon-pages" class="webtoon-pages" hidden></div>
-        </div>
+      <div class="reader-actions">
+        <button type="button" class="reader-action" id="reader-mode-btn"><span class="ico" data-icon="mode"></span><span id="reader-mode-label">Modo</span></button>
+        <button type="button" class="reader-action" id="reader-zoom-btn"><span class="ico" data-icon="zoom"></span><span id="reader-zoom-label">Ajuste</span></button>
+        <button type="button" class="reader-action" id="reader-settings-btn"><span class="ico" data-icon="tune"></span><span>Ajustes</span></button>
       </div>
-    </section>
-  </main>
+    </footer>
+    <aside class="sheet" id="reader-sheet" hidden aria-label="Ajustes del lector"></aside>
+    <div class="reader-page-number" id="reader-page-number" aria-hidden="true"></div>
+  </section>
+
+  <dialog class="dialog" id="dialog"></dialog>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 </body>
 </html>

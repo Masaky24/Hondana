@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// Long webtoon session: random jumps across a 40-page chapter must keep the number of
+// images in the DOM bounded and never raise page errors. Minutes: YOMU_TEST_LONG_MINUTES.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -29,36 +31,47 @@ async function run() {
     browser = await chromium.launch({ executablePath:process.env.YOMU_TEST_BROWSER,
       channel:process.env.YOMU_TEST_BROWSER ? undefined : "msedge", headless:true });
     const page = await browser.newPage({ viewport:{ width:1200, height:760 } });
+    page.setDefaultTimeout(20000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(base);
-    await page.getByRole("button", { name:title }).click();
-    await page.locator("#chapters button").first().click();
-    await page.getByLabel("Modo", { exact:true }).selectOption("webtoon");
-    await page.locator(".webtoon-frame").nth(count - 1).waitFor({state:"attached"});
+    await page.goto(base + "#/fuente/0");
+    await page.locator(".card", { hasText:title }).click();
+    await page.locator(".fab").click();
+    await page.waitForFunction((count) => document.querySelector("#reader-page-total")?.textContent === String(count), count);
+    await page.locator("#reader-settings-btn").click({ force:true });
+    await page.locator("#reader-sheet .chip", { hasText:"Webtoon" }).click();
+    await page.keyboard.press("Escape");
+    await page.locator(".strip-frame").nth(count - 1).waitFor({ state:"attached" });
+
     const start = Date.now();
     const minutes = Number(process.env.YOMU_TEST_LONG_MINUTES || 5);
     let turns = 0;
     let maximumActive = 0;
     do {
       const index = turns % 2 ? (turns * 7) % count : (turns * 3) % count;
-      await page.locator("#reader-canvas").evaluate((element, index) => {
-        element.scrollTop = element.querySelectorAll(".webtoon-frame")[index].offsetTop - 12;
+      await page.locator("#reader-stage").evaluate((stage, index) => {
+        stage.scrollTop = stage.querySelectorAll(".strip-frame")[index].offsetTop + 40;
       }, index);
       await page.waitForFunction((index) => {
-        const canvas = document.querySelector("#reader-canvas");
-        const image = document.querySelectorAll(".webtoon-frame img")[index];
-        return image?.naturalWidth > 0 && document.querySelector("#counter").textContent.startsWith(String(index + 1) + " / ");
-      }, index, { timeout:15000 });
-      maximumActive = Math.max(maximumActive, await page.locator(".webtoon-frame img[src]").count());
-      assert.ok(maximumActive <= 8, "La ventana de carga incluyó demasiadas imágenes");
+        const frame = document.querySelectorAll(".strip-frame")[index];
+        return frame?.querySelector("img")?.naturalWidth > 0
+          && document.querySelector("#reader-page-now").textContent === String(index + 1);
+      }, index, { timeout:15000 }).catch(async (error) => {
+        const state = await page.evaluate((index) => ({ index, now:document.querySelector("#reader-page-now").textContent,
+          img:Boolean(document.querySelectorAll(".strip-frame")[index]?.querySelector("img")),
+          top:document.querySelector("#reader-stage").scrollTop }), index);
+        throw new Error("Salto sin completar " + JSON.stringify(state) + ": " + error.message);
+      });
+      maximumActive = Math.max(maximumActive, await page.locator(".strip-frame img").count());
+      assert.ok(maximumActive <= 8, "La tira mantuvo demasiadas imágenes en el documento: " + maximumActive);
       turns++;
       await delay(2300);
     } while (Date.now() - start < minutes * 60000);
-    await page.getByRole("button", { name:"Abrir capítulo de muestra" }).click();
-    await page.waitForFunction(() => document.querySelectorAll(".webtoon-frame").length === 3);
+    await page.keyboard.press("Escape");
+    await page.locator("#reader").waitFor({ state:"hidden" });
+    assert.equal(await page.locator(".strip-frame").count(), 0, "Cerrar el lector libera la tira");
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ pages:count, seconds:(Date.now() - start) / 1000, jumps:turns, maximumActive, releasedOnChapterChange:true }));
+    console.log(JSON.stringify({ pages:count, seconds:(Date.now() - start) / 1000, jumps:turns, maximumActive }));
   } finally {
     if (browser) await browser.close();
     assert.equal(await owned.stop(), 0);

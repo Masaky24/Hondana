@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MPL-2.0
+﻿# SPDX-License-Identifier: MPL-2.0
 #requires -Version 5.1
 param(
     [Parameter(Mandatory)][string] $Destination,
@@ -13,11 +13,18 @@ if (Test-Path -LiteralPath $target) { throw 'La compilacion necesita un destino 
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Se requiere Windows x64.' }
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $csc)) { throw 'Falta el compilador de .NET Framework x64.' }
-$revision = & git -C $root rev-parse --short=12 HEAD
-if ($LASTEXITCODE) { throw 'No se encontro la revision de origen.' }
-$changes = & git -C $root status --porcelain
-if ($LASTEXITCODE) { throw 'No se pudo verificar el estado Git.' }
-$product = "0.1.0-dev.1+$revision"
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    $revision = & git -C $root rev-parse --short=12 HEAD
+    if ($LASTEXITCODE) { throw 'No se encontro la revision de origen.' }
+    $changes = & git -C $root status --porcelain
+    if ($LASTEXITCODE) { throw 'No se pudo verificar el estado Git.' }
+} else {
+    # Without Git the build is marked as untraceable instead of failing.
+    Write-Warning 'Git no esta instalado: la compilacion queda marcada como sin-git.'
+    $revision = 'sin-git'
+    $changes = 'desconocido'
+}
+$product = "0.2.0-dev.1+$revision"
 if ($changes) { $product += '.dirty' }
 
 $archives = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'windows-dependencies.json') | ConvertFrom-Json
@@ -95,8 +102,8 @@ $metadata = Join-Path ([IO.Path]::GetDirectoryName($target)) ("version-$([guid]:
 using System.Reflection;
 [assembly: AssemblyTitle("Yomu-Mihon")]
 [assembly: AssemblyProduct("Yomu-Mihon")]
-[assembly: AssemblyVersion("0.0.1.0")]
-[assembly: AssemblyFileVersion("0.0.1.0")]
+[assembly: AssemblyVersion("0.0.2.0")]
+[assembly: AssemblyFileVersion("0.0.2.0")]
 [assembly: AssemblyInformationalVersion("$product")]
 "@ | Set-Content -LiteralPath $metadata -Encoding Ascii
 $compileArgs = @(

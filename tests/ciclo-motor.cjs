@@ -34,9 +34,9 @@ async function importAndRead(base, profile) {
   assert.equal((await post(valid)).status, 201);
   assert.equal((await post(valid)).status, 409);
   const search = await request(base, "search", { source:0, q:"Orden" });
-  const title = search.data.find((item) => item.title === "Orden");
-  const chapters = await request(base, "chapters", { manga:title.id });
-  const chapter = chapters.data[0].id;
+  const title = search.data.mangas.find((item) => item.title === "Orden");
+  const manga = await request(base, "manga", { manga:title.id });
+  const chapter = manga.data.chapters[0].id;
   const hashes = await pages(base, chapter);
   const expected = ["001.png", "002.png"].map((name) => sha(fs.readFileSync(path.join(demo, name))));
   assert.deepEqual(hashes, expected, "Las páginas se leen en orden de nombre");

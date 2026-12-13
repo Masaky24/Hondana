@@ -96,9 +96,10 @@ async function run() {
     const context = browser.contexts()[0];
     const page = context.pages()[0] ?? await context.waitForEvent("page");
     page.setDefaultTimeout(12000);
-    await page.getByText("Suwayomi conectado", { exact:true }).waitFor();
+    await page.locator('#engine-dot[data-state="ok"]').waitFor();
     evidence.startupConnectedSeconds = (performance.now() - start) / 1000;
-    await page.getByRole("region", { name: "Catálogo · Archivos locales" }).waitFor();
+    await page.evaluate(() => { location.hash = "#/fuente/0"; });
+    await page.locator(".card").first().waitFor();
     evidence.localCatalogSeconds = (performance.now() - start) / 1000;
     evidence.pageErrors = [];
     page.on("pageerror", (error) => evidence.pageErrors.push(error.message));
@@ -109,14 +110,17 @@ async function run() {
     evidence.idle = summarize(idleStart, idleEnd);
 
     const readingStart = performance.now();
-    await page.getByRole("button", { name:"Abrir capítulo de muestra" }).click();
-    await page.waitForFunction(() => document.querySelector("#page").naturalWidth > 0 && !document.querySelector("#page").hidden);
+    await page.locator(".card").first().click();
+    await page.locator(".fab").click();
+    await page.waitForFunction(() => [...document.querySelectorAll("#reader-stage img")].some((image) => image.naturalWidth > 0));
     evidence.openFirstPageSeconds = (performance.now() - readingStart) / 1000;
-    await page.getByLabel("Modo", { exact:true }).selectOption("webtoon");
-    await page.waitForFunction(() => [...document.querySelectorAll(".webtoon-frame img")].some((image) => image.naturalWidth > 0));
+    await page.locator("#reader-settings-btn").click({ force:true });
+    await page.locator("#reader-sheet .chip", { hasText:"Webtoon" }).click();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => [...document.querySelectorAll(".strip-frame img")].some((image) => image.naturalWidth > 0));
     await page.screenshot({ path: path.join(folder, "lectura-webview2.png") });
     const startRead = snapshot(native.pid);
-    evidence.frames = await page.locator("#reader-canvas").evaluate(async (canvas) => {
+    evidence.frames = await page.locator("#reader-stage").evaluate(async (canvas) => {
       const intervals = [];
       const start = performance.now();
       let last = start;
@@ -142,7 +146,7 @@ async function run() {
         ["browsePageZero","client/browse?source=0&page=0"],
         ["blankSearch","client/search?source=0"],
         ["invalidImageKey","client/image?key=invalid"],
-        ["unknownDownload","client/download?chapter=2147483647"],
+        ["unknownManga","client/manga?manga=2147483647"],
       ];
       const results = {};
       for (const [key, url] of names) {
@@ -155,21 +159,24 @@ async function run() {
     execFileSync(python, ["-X","utf8","-B","-c", "from zipfile import ZipFile;import sys;from pathlib import Path;z=ZipFile(sys.argv[1],'w');p=Path(sys.argv[2]);z.write(p,p.name);z.close()", fixture, path.join(final,"desktop","demo","001.png")], { windowsHide:true });
     const bad = path.join(folder, "Contenido invalido.cbz");
     execFileSync(python, ["-X","utf8","-B","-c", "from zipfile import ZipFile;import sys;z=ZipFile(sys.argv[1],'w');z.writestr('fake.png',b'texto sin imagen');z.close()", bad], { windowsHide:true });
+    await page.keyboard.press("Escape"); // close the reader
+    const fileInput = page.locator('input[type="file"]');
     async function upload(file) {
+      // A successful import opens the local source, so return to Explore each time.
+      await page.evaluate(() => { location.hash = "#/explorar"; });
+      await fileInput.waitFor({ state:"attached" });
       const response = page.waitForResponse((reply) => reply.url().includes("/client/import?"));
-      await page.locator("#chapter-file").setInputFiles(file);
+      await fileInput.setInputFiles(file);
       const finished = await response;
       return { status:finished.status(), body:await finished.json() };
     }
     evidence.upload = await upload(fixture);
-    await page.getByText("Capítulo importado.", {exact:true}).waitFor({timeout:4000}).catch(() => {});
     evidence.duplicate = await upload(fixture);
-    await page.getByText(/Ya hay un título con ese nombre/).waitFor();
     evidence.invalidPixelsUpload = await upload(bad);
     assert.equal(evidence.upload.status, 201);
     assert.equal(evidence.duplicate.status, 409);
     assert.equal(evidence.invalidPixelsUpload.status, 400);
-    evidence.sidebarFits = await page.locator(".catalog").evaluate((element) => element.scrollWidth === element.clientWidth);
+    evidence.sidebarFits = await page.locator(".rail").evaluate((element) => element.scrollWidth === element.clientWidth);
     assert.equal(evidence.sidebarFits, true);
   } catch (error) {
     evidence.error = error.stack;

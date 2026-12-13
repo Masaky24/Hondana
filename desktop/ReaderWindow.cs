@@ -30,10 +30,10 @@ internal sealed class ReaderWindow : Form
     private ReaderWindow()
     {
         Text = "Yomu-Mihon";
-        MinimumSize = new Size(610, 460);
-        Size = new Size(1150, 825);
+        MinimumSize = new Size(720, 520);
+        Size = new Size(1280, 860);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(19, 20, 26);
+        BackColor = Color.FromArgb(16, 17, 22);
         status = new Label {
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
             ForeColor = Color.White, Font = new Font("Segoe UI", 12),
@@ -102,6 +102,7 @@ internal sealed class ReaderWindow : Form
             web.NavigationStarting += (sender, args) => { args.Cancel = args.Uri != address; };
             web.FrameNavigationStarting += (sender, args) => { args.Cancel = true; };
             web.NewWindowRequested += (sender, args) => { args.Handled = true; };
+            web.ContainsFullScreenElementChanged += (sender, args) => SetFullScreen(web.ContainsFullScreenElement);
             web.NavigationCompleted += (sender, args) => {
                 if (closing)
                     return;
@@ -125,6 +126,29 @@ internal sealed class ReaderWindow : Form
                 ? "No se pudo iniciar Suwayomi." : error.Message;
         }
         await StopBridge();
+    }
+
+    private FormWindowState stateBeforeFullScreen = FormWindowState.Normal;
+    private bool fullScreen;
+
+    // The reader asks for full screen through the web API; the window follows it.
+    private void SetFullScreen(bool enabled)
+    {
+        if (enabled == fullScreen)
+            return;
+        fullScreen = enabled;
+        if (enabled)
+        {
+            stateBeforeFullScreen = WindowState;
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+        }
+        else
+        {
+            FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = stateBeforeFullScreen;
+        }
     }
 
     private void RememberBridgeError(object sender, DataReceivedEventArgs args)

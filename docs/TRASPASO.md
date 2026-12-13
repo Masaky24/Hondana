@@ -1,0 +1,122 @@
+# Traspaso para Codex · Yomu-Mihon v0.2.0-dev.1
+
+Fecha: 13 de diciembre de 2026. Autor: Claude (sesión cortada por límite de uso).
+Lee también las instrucciones locales del proyecto si existen (`AGENTS.md`, `CLAUDE.md`).
+
+## Objetivo del usuario
+
+Convertir Yomu-Mihon en la versión de PC de Mihon: funcional, con el flujo de Mihon móvil
+(Biblioteca, Novedades, Historial, Explorar, Descargas, Más, ficha, lector) y atractiva para leer.
+Sin copiar marca, logo ni interfaz literal de Mihon. Interfaz en español.
+
+## Arquitectura (no cambió)
+
+`YomuMihon.exe` (C# WinForms + WebView2) → `desktop/server.py` (puente Python local, loopback,
+prefijo secreto, Origin comprobado) → Suwayomi 2.4.2373 (Java, GraphQL). La interfaz es HTML/JS
+sin compilación. El usuario confirmó que mantiene esta arquitectura (pensó que era C++; no lo era).
+
+## Qué se hizo en esta sesión (sin commit: Git no está instalado)
+
+- `desktop/server.py`: reescrito y ampliado. Rutas GET: sources (con íconos), search, global,
+  browse (popular/latest), library, manga (con `refresh=1`), pages (devuelve también el capítulo),
+  updates, history, update-status, downloads, queue, installed-extensions, settings, cover, icon,
+  image. Rutas POST con JSON (límite 64 KiB): extensions, extension (install/uninstall/update),
+  library, manga-categories, manga-meta (`yomu.lector`, `yomu.capitulos`), category
+  (create/rename/delete/move), chapters (read/bookmarked/lastPageRead), progress, download,
+  delete-downloads, queue (start/stop/clear/remove), update-library, settings (global meta
+  `yomu.ajustes`). La importación CBZ (octet-stream) se mantiene igual.
+- `desktop/ui/index.html`, `styles.css`, `app.js`, `reader.js`, `icon.svg`: interfaz nueva.
+  Barra lateral, biblioteca con categorías, filtros, orden, insignias y botón continuar; ficha con
+  portada difuminada, sinopsis, géneros, lista de capítulos, filtros y orden por título, selección
+  múltiple (Ctrl/Mayús, Ctrl+A), menú contextual, descargas por capítulo y botón flotante
+  Continuar; Novedades e Historial agrupados por día; Explorar con fuentes por idioma, extensiones
+  (catálogo Keiyoushi) y búsqueda global (3 en paralelo); Descargas con cola, pausa y borrado;
+  Más con tema, categorías, lector y atajos.
+- Lector (`reader.js`): modos der→izq, izq→der, vertical paginado, webtoon y vertical continuo;
+  modo recordado por título; ajustes de pantalla, ancho, alto y original; doble página con
+  portada sola; zonas de toque (en L en verticales); menú superpuesto con deslizador; transición
+  entre capítulos con aviso de huecos; reanuda en la última página; guarda el progreso y marca
+  leído al llegar al final; precarga acotada; zoom con Ctrl+rueda; arrastre; pantalla completa (F).
+- `desktop/ReaderWindow.cs`: maneja `ContainsFullScreenElementChanged` (pantalla completa real),
+  tamaño 1280×860 y fondo nuevo.
+- `tools/build-windows.ps1`: versión `0.2.0-dev.1`, AssemblyVersion 0.0.2.0, y si falta Git
+  marca `+sin-git.dirty` en vez de fallar. En PS 5.1 hay que pasar `-Cache` explícito
+  (`$PSScriptRoot` sale vacío en el valor por defecto).
+
+## Segunda tanda (misma fecha)
+
+- Cierre de la ventana compilada verificado: no quedan procesos huérfanos. Los procesos
+  `msedgewebview2` que siguen abiertos son de otras aplicaciones, como Epic Games.
+- Pruebas reescritas para la v0.2. Todas pasan contra `work/candidata-v020`:
+  - `test_puente.py`: 13 pruebas unitarias.
+  - `modos-lector.cjs` y `ciclo-motor.cjs`.
+  - `sesion-larga.cjs`: 2 min, 52 saltos, como máximo 2 imágenes en el documento.
+  - `medir-ventana.cjs`: arranque 12,7 s, primera página 0,41 s, cuadro mediano 16,7 ms,
+    p95 16,8 ms, ningún cuadro de más de 50 ms, unos 950 MiB de memoria de trabajo entre todos
+    los procesos al leer, cierre en 1,4 s.
+  - `remoto.cjs`: MANGA Plus, MangaDex, Pepper&Carrot, descarga, lectura sin red y recuperación.
+  - `support.request` admite `{ json }` para los POST nuevos.
+- Fallo corregido en `reader.js`: si una imagen terminaba de cargar cuando su cuadro ya había
+  salido de la vista, se insertaba igual y nunca se liberaba (se acumulaban 9 o más). Ahora se
+  controla con `data-wanted` y `data-loading`.
+- `server.py`: un id inexistente de manga o capítulo devuelve 404 `not_found`. Antes era 502.
+  «Collection is empty» se deja como `engine_error` a propósito.
+- `reader.js` y `server.py` se copiaron a mano a `candidata-v020/desktop`, porque no hay hashes
+  del código propio. Conviene recompilar antes de entregar.
+- Posible prueba inestable: en una ejecución falló 1 prueba unitaria que luego pasó 3 veces
+  seguidas. Probablemente es `test_silent_local_api_times_out`, que depende del tiempo.
+- Explorar filtra las fuentes por idioma, con fichas activables guardadas en `browseLangs`, como
+  en Mihon. La búsqueda global respeta ese filtro.
+
+## Verificado (navegador del panel y ventana real)
+
+Arranque y conexión; Explorar con íconos; fuente local; ficha; añadir a biblioteca; lector
+paginado RTL con teclado y transición; cambio a webtoon con contador; Historial (Suwayomi
+actualiza `lastReadAt` con `updateChapter`); categoría creada; catálogo de 808 extensiones;
+MangaDex instalado; cuadrícula con portadas; selección múltiple y descarga con progreso; ventana
+compilada en `work/candidata-v020` y pantalla completa en todo el monitor.
+NO verificado: (el cierre, el tema claro y la doble página quedaron cubiertos en la segunda
+tanda) doble página con mangas reales, búsqueda global, actualizar biblioteca,
+Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-8265U.
+
+## Pendientes, por orden
+
+1. HECHO: procesos y cierre verificados.
+2. Instalar Git desde la fuente oficial, con permiso del usuario. Hacer commit del trabajo
+   (base `044251d`) y volver a compilar para que la versión sea trazable.
+3. HECHO: pruebas reescritas y pasando (ver «Segunda tanda»). Falta añadir pruebas de
+   categorías, Novedades y actualización de la biblioteca.
+4. Revisar a ojo en la ventana real: el tema claro y la doble página solo se comprobaron con
+   pruebas automáticas. Faltan además el menú contextual de la biblioteca, Novedades tras
+   actualizar la biblioteca, la búsqueda global y la cola con errores.
+5. Mejoras estilo Mihon que faltan: importar y crear respaldos (`restoreBackup` y `createBackup`
+   necesitan subir un archivo por multipart al motor), migración entre fuentes, filtros propios
+   de cada fuente (`filters` en `fetchSourceManga`), descargar automáticamente lo nuevo, recorte
+   de bordes, tema de color configurable y abrir la ficha web de la fuente.
+6. Rendimiento: medir RAM y CPU en lectura larga (webtoon con más de 100 páginas) y en el
+   notebook. El lector descarga las imágenes lejanas; ajustar `rootMargin` y `KEEP_IMAGES`.
+7. Documentación: actualizar `README.md`, `docs/CLIENTE_PROVISIONAL.md` y `docs/COMPILACION.md`
+   (nota sobre `-Cache`), y redactar un informe de cierre de v0.2.0 en `Final` al entregar.
+8. Entrega: cuando esté validada, archivar el `Final` actual en
+   `extras/entrega-previa-v010-cierre` y copiar la nueva candidata a `Final`. Todavía no se ha
+   tocado `Final`.
+9. Mantener al día las notas de estado y decisiones
+   (arquitectura confirmada, esquema GraphQL verificado y errores corregidos).
+
+## Datos útiles
+
+- Perfil de desarrollo: `work/pruebas/perfil-desarrollo` (copia de `work/datos-cliente` con
+  `kcefEnabled = false`; tiene MangaDex instalado). No uses `work/datos-cliente` para probar.
+- Arranque de desarrollo sin compilar: `Final\python\python.exe` con `sys.path` apuntando a
+  `work/codigo` y `runpy` sobre `desktop.server --bundle Final\runtime\suwayomi --data <perfil>`.
+  Mantén abierto el stdin: el puente se cierra cuando stdin llega a EOF. Ojo: un cambio de `#hash`
+  no recarga la página, usa `location.reload()`.
+- La candidata se lanza con `YOMU_DATA_DIR=<perfil>` y `work\candidata-v020\YomuMihon.exe`.
+- Esquema GraphQL verificado: `MangaType` (inLibrary, unreadCount, downloadCount, categories,
+  meta), `ChapterType` (isRead, isBookmarked, lastPageRead, lastReadAt, fetchedAt), mutaciones
+  updateManga, updateChapters, updateMangaCategories, createCategory, updateCategoryOrder,
+  enqueueChapterDownloads, deleteDownloadedChapters, start/stop/clearDownloader, updateLibrary,
+  setGlobalMeta y setMangaMeta.
+- La fuente MangaDex (ES) devuelve pocos títulos por sus filtros propios; no es un error nuestro.
+- Sobrantes en `work` que corresponden a `extras`: archivos `version-*.cs` sueltos y carpetas
+  temporales de pruebas. Consulta al usuario antes de moverlos.

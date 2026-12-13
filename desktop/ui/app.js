@@ -1,742 +1,1521 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-"use strict";
+import { openReader, closeReader, readerOpen, MODES, FITS } from "./reader.js";
 
-const byId = (id) => document.getElementById(id);
-const source = byId("source");
-const query = byId("query");
-const results = byId("results");
-const chapters = byId("chapters");
-const previous = byId("previous");
-const next = byId("next");
-const page = byId("page");
-const readerStatus = byId("reader-status");
-const reader = byId("reader");
-const canvas = byId("reader-canvas");
-const readerSheet = byId("reader-sheet");
-const webtoonPages = byId("webtoon-pages");
-const readerMode = byId("reader-mode");
-const readerFit = byId("reader-fit");
-const zoomOut = byId("zoom-out");
-const zoomReset = byId("zoom-reset");
-const zoomIn = byId("zoom-in");
-const minZoom = 50;
-const maxZoom = 300;
-const zoomStep = 25;
-const catalogView = byId("catalog-view");
-const catalogTitle = byId("catalog-title");
-const catalogEntries = byId("catalog-entries");
-const catalogBody = catalogEntries.parentElement;
-const catalogPrev = byId("catalog-prev");
-const catalogNext = byId("catalog-next");
-const backToCatalog = byId("back-to-catalog");
-let catalogPage = null;
-const stages = new Map();
-let pages = [];
-let current = 0;
-let zoom = 100;
-let pageProgress = 0;
-let webtoonObserver = null;
-
-async function fetchJson(route, params, signal) {
-  const url = new URL("client/" + route, location.href);
-  url.search = new URLSearchParams(params);
-  const response = await fetch(url, { signal });
-  const data = await response.json();
-  if (data.code === "engine_unavailable") {
-    byId("engine-status").textContent = "Suwayomi desconectado";
-  }
-  if (!response.ok) throw new Error(data.error || "La solicitud falló.");
-  return data;
+/* =================================================================== */
+/* Icons (own simple line set)                                          */
+const ICONS = {
+  library: '<path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="M16.5 5.2l3.8-1 3 15.5-3.8 1z" transform="translate(-2.6 .3)"/>',
+  updates: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  history: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  explore: '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>',
+  more: '<circle cx="12" cy="6" r="1.3" class="fill"/><circle cx="12" cy="12" r="1.3" class="fill"/><circle cx="12" cy="18" r="1.3" class="fill"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  sort: '<path d="M7 4v16M4 17l3 3 3-3M17 20V4M14 7l3-3 3 3"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  refresh: '<path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  heartFill: '<path class="fill" d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  label: '<path d="M4 5h9l7 7-7 7H4z"/><circle cx="8.5" cy="12" r="1.2" class="fill"/>',
+  play: '<path class="fill" d="M8 5.5v13l10.5-6.5z"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  checkAll: '<path d="M2.5 12.5l4.5 4.5 9.5-9.5M11 17l9.5-9.5"/>',
+  bookmark: '<path d="M7 4h10v16l-5-4-5 4z"/>',
+  bookmarkFill: '<path class="fill" d="M7 4h10v16l-5-4-5 4z"/>',
+  trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  fullscreen: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  "skip-prev": '<path d="M7 5v14"/><path class="fill" d="M18 5.5v13L9 12z"/>',
+  "skip-next": '<path d="M17 5v14"/><path class="fill" d="M6 5.5v13L15 12z"/>',
+  mode: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  zoom: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4M8.5 11h5M11 8.5v5"/>',
+  tune: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="M5 19h4L19 9l-4-4L5 15z"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/>',
+  extension: '<path d="M9 4h3v3a1.5 1.5 0 0 0 3 0V4h4v5h-3a1.5 1.5 0 0 0 0 3h3v7h-6v-3a1.5 1.5 0 0 0-3 0v3H5v-6h3a1.5 1.5 0 0 0 0-3H5V4z"/>',
+  folder: '<path d="M3.5 7a2 2 0 0 1 2-2H10l2 2h6.5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1-4 4-5.5 7-5.5s6 1.5 7 5.5"/>',
+  source: '<path d="M5 5h14v14H5z"/><path d="M9 9h6v6H9z"/>',
+  status: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12h4"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
+  keyboard: '<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10.5h.01M10 10.5h.01M13 10.5h.01M16 10.5h.01M8 14h8"/>',
+  palette: '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.6-1 1-1.9-.6-.9-.2-2.1 1-2.1h2a4 4 0 0 0 4-4c0-5-3.8-9-8-9z"/><circle cx="8" cy="11" r="1.1" class="fill"/><circle cx="11" cy="7.5" r="1.1" class="fill"/><circle cx="15.5" cy="8.5" r="1.1" class="fill"/>',
+  import: '<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 14v5h14v-5"/>',
+};
+function icon(name, extra = "") {
+  const span = document.createElement("span");
+  span.className = "ico " + extra;
+  span.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || "") + "</svg>";
+  return span;
 }
-
-function cancel(stage) {
-  stages.get(stage)?.abort();
-  stages.delete(stage);
-}
-
-async function request(stage, endpoint, params, status, pending, display) {
-  cancel(stage);
-  const control = new AbortController();
-  stages.set(stage, control);
-  status.textContent = pending;
-  try {
-    const response = await fetchJson(endpoint, params, control.signal);
-    if (!control.signal.aborted) display(response);
-  } catch (error) {
-    if (!control.signal.aborted) {
-      status.textContent = error instanceof TypeError
-        ? "Se perdió la conexión con Yomu-Mihon. Vuelve a abrir la aplicación."
-        : error.message;
-      if (error instanceof TypeError) byId("engine-status").textContent = "Conexión local interrumpida";
-    }
-  } finally {
-    if (stages.get(stage) === control) stages.delete(stage);
+function hydrateIcons(scope = document) {
+  for (const node of scope.querySelectorAll("[data-icon]")) {
+    node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[node.dataset.icon] || "") + "</svg>";
   }
 }
 
-function selectEntry(list, entry) {
-  for (const button of list.querySelectorAll("button")) {
-    button.setAttribute("aria-pressed", String(button === entry));
+/* =================================================================== */
+/* DOM helpers                                                          */
+function fill(node, ...children) {
+  node.replaceChildren(...children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false));
+}
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key === "style") node.style.cssText = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? "" : value);
   }
+  node.append(...children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false));
+  return node;
+}
+const view = document.getElementById("view");
+const dialog = document.getElementById("dialog");
+
+function toast(message, error = false) {
+  const node = el("div", { class: "toast" + (error ? " error" : ""), text: message });
+  document.getElementById("toasts").append(node);
+  setTimeout(() => node.remove(), error ? 5200 : 2800);
 }
 
-function renderCover(button, row, index) {
-  const cover = document.createElement("span");
-  cover.className = "cover-frame";
-
-  const empty = document.createElement("span");
-  empty.className = "cover-missing";
-  empty.textContent = "Sin carátula";
-  empty.setAttribute("aria-hidden", "true");
-  empty.hidden = Boolean(row.cover);
-  cover.append(empty);
-
-  if (row.cover) {
-    const image = document.createElement("img");
-    image.alt = "";
-    image.width = 240;
-    image.height = 360;
-    image.decoding = "async";
-    if (index === 0) image.fetchPriority = "high";
-    if (index > 3) image.loading = "lazy";
-    image.addEventListener("error", () => {
-      image.hidden = true;
-      empty.hidden = false;
-    }, { once: true });
-    image.src = row.cover;
-    cover.append(image);
+function coverImage(src, label = "", eager = false) {
+  const frame = el("div", { class: "cover" });
+  const placeholder = el("div", { class: "placeholder", text: label });
+  frame.append(placeholder);
+  if (src) {
+    const image = el("img", { alt: "", loading: eager ? "eager" : "lazy", decoding: "async" });
+    image.addEventListener("load", () => { image.classList.add("ready"); placeholder.remove(); }, { once: true });
+    image.addEventListener("error", () => image.remove(), { once: true });
+    image.src = src;
+    frame.prepend(image);
   }
-
-  const title = document.createElement("span");
-  title.className = "cover-title";
-  title.textContent = row.title;
-  button.append(cover, title);
+  return frame;
 }
 
-function renderEntries(list, rows, label, open, withCovers = false) {
-  list.replaceChildren(...rows.map((row, index) => {
-    const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    if (withCovers) {
-      button.className = "cover-card";
-      renderCover(button, row, index);
-    } else {
-      button.textContent = row[label];
-    }
-    button.setAttribute("aria-pressed", "false");
-    button.addEventListener("click", () => {
-      selectEntry(list, button);
-      open(row);
-    });
-    item.append(button);
-    return item;
-  }));
-}
-
-function updateControls() {
-  previous.disabled = current === 0;
-  next.disabled = current + 1 >= pages.length;
-  byId("counter").textContent = pages.length ? (current + 1) + " / " + pages.length : "—";
-  zoomOut.disabled = !pages.length || zoom <= minZoom;
-  zoomIn.disabled = !pages.length || zoom >= maxZoom;
-  zoomReset.disabled = !pages.length;
-}
-
-function readerPadding() {
-  return parseFloat(getComputedStyle(readerSheet).paddingTop);
-}
-
-function sizeWebtoonTail() {
-  const last = webtoonPages.lastElementChild;
-  if (!last) return;
-  // Let the last image reach the top even when it is shorter than the viewport.
-  const height = Math.max(0, canvas.clientHeight - 2 * readerPadding() - last.offsetHeight);
-  webtoonPages.style.setProperty("--webtoon-tail", height + "px");
-}
-
-function sizeReader() {
-  if (!canvas.clientWidth) return;
-  const inset = 2 * readerPadding();
-  const availableWidth = Math.max(1, canvas.clientWidth - inset);
-  if (readerMode.value === "webtoon") {
-    webtoonPages.style.width = Math.min(availableWidth, 900) * zoom / 100 + "px";
-    sizeWebtoonTail();
-  } else if (!page.hidden) {
-    let width = availableWidth;
-    if (readerFit.value === "page") {
-      const availableHeight = Math.max(1, canvas.clientHeight - inset);
-      width = Math.min(width, availableHeight * page.naturalWidth / page.naturalHeight);
-    }
-    page.style.width = width * zoom / 100 + "px";
+function thumb(src) {
+  const box = el("div", { class: "thumb" });
+  if (src) {
+    const image = el("img", { alt: "", loading: "lazy", decoding: "async" });
+    image.addEventListener("error", () => image.remove(), { once: true });
+    image.src = src;
+    box.append(image);
   }
+  return box;
 }
 
-function centerReader() {
-  canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2;
+const dateFormat = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric" });
+const timeFormat = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit" });
+function toDate(value) {
+  if (!value) return null;
+  // Suwayomi stores some dates in seconds and source dates in milliseconds.
+  return new Date(value < 1e11 ? value * 1000 : value);
+}
+function dayLabel(value) {
+  const date = toDate(value);
+  if (!date) return "Sin fecha";
+  const today = new Date();
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const diff = Math.floor((start - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 864e5);
+  if (diff <= 0) return "Hoy";
+  if (diff === 1) return "Ayer";
+  if (diff < 7) return "Hace " + diff + " días";
+  return dateFormat.format(date);
+}
+function shortDate(value) {
+  const date = toDate(value);
+  return date ? dateFormat.format(date) : "";
 }
 
-function webtoonPosition() {
-  const frames = webtoonPages.children;
-  const top = canvas.scrollTop + readerPadding();
-  let first = 0;
-  let last = frames.length - 1;
-  while (first < last) {
-    const middle = Math.ceil((first + last) / 2);
-    if (frames[middle].offsetTop <= top + 1) first = middle;
-    else last = middle - 1;
+function menu(anchor, items) {
+  document.querySelector(".menu")?.remove();
+  const node = el("div", { class: "menu", role: "menu" });
+  for (const item of items) {
+    if (!item) continue;
+    if (item === "-") { node.append(el("hr")); continue; }
+    if (item.label && !item.action) { node.append(el("div", { class: "menu-label", text: item.label })); continue; }
+    node.append(el("button", {
+      type: "button", role: item.checked === undefined ? "menuitem" : "menuitemradio",
+      "aria-checked": item.checked === undefined ? null : String(Boolean(item.checked)),
+      onclick: () => { node.remove(); item.action(); },
+    }, item.icon ? icon(item.icon) : item.checked !== undefined ? icon(item.checked ? "check" : "", "") : null, el("span", { text: item.text })));
   }
-  const frame = frames[first];
-  return { index: first, fraction: Math.max(0, top - frame.offsetTop) / Math.max(1, frame.offsetHeight) };
-}
-
-function syncWebtoonCounter() {
-  const { index } = webtoonPosition();
-  if (index !== current) {
-    current = index;
-    updateControls();
-  }
-}
-
-function scrollToWebtoon({ index, fraction }) {
-  const frame = webtoonPages.children[index];
-  canvas.scrollTop = frame.offsetTop - readerPadding() + fraction * frame.offsetHeight;
-  syncWebtoonCounter();
-}
-
-function readingPosition() {
-  if (!webtoonPages.hidden) return webtoonPosition();
-  const fraction = page.hidden ? pageProgress : canvas.scrollTop / Math.max(1, page.offsetHeight);
-  return { index: current, fraction };
-}
-
-function resizeReading(position = readingPosition()) {
-  sizeReader();
-  if (!webtoonPages.hidden) scrollToWebtoon(position);
-  else if (!page.hidden) canvas.scrollTop = position.fraction * page.offsetHeight;
-}
-
-function applyZoom(value) {
-  const position = readingPosition();
-  zoom = value;
-  zoomReset.textContent = zoom + " %";
-  zoomReset.setAttribute("aria-label", "Restablecer zoom, " + zoom + " %");
-  updateControls();
-  resizeReading(position);
-  centerReader();
-}
-
-function readerPageUrl(path) {
-  const url = new URL(path, location.href);
-  return url.origin === location.origin ? url.href : null;
-}
-
-function renderWebtoon(first) {
-  const observer = new IntersectionObserver((entries) => {
-    if (observer !== webtoonObserver) return;
-    for (const { target, isIntersecting } of entries) {
-      const image = target.querySelector("img");
-      if (!image) continue;
-      if (isIntersecting) {
-        if (!image.hasAttribute("src") && target.querySelector("button").hidden) image.src = image.dataset.url;
-      } else {
-        image.removeAttribute("src");
-      }
-    }
-  }, { root: canvas, rootMargin: "1200px 0px" });
-  webtoonObserver = observer;
-  const frames = document.createDocumentFragment();
-  pages.forEach((path, index) => {
-    const frame = document.createElement("div");
-    frame.className = "webtoon-frame";
-    const image = document.createElement("img");
-    image.alt = "Página " + (index + 1) + " de " + pages.length;
-    image.decoding = "async";
-    if (index === first) image.fetchPriority = "high";
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.textContent = "Reintentar página " + (index + 1);
-    retry.hidden = true;
-    const url = readerPageUrl(path);
-    image.addEventListener("load", () => {
-      if (!frame.isConnected || !image.hasAttribute("src") || webtoonPages.hidden) return;
-      const position = readingPosition();
-      frame.style.aspectRatio = image.naturalWidth + " / " + image.naturalHeight;
-      if (frame === webtoonPages.lastElementChild) sizeWebtoonTail();
-      scrollToWebtoon(position);
-    });
-    image.addEventListener("error", () => {
-      if (!image.hasAttribute("src")) return;
-      image.hidden = true;
-      retry.hidden = false;
-    });
-    retry.addEventListener("click", () => {
-      retry.hidden = true;
-      image.hidden = false;
-      image.src = url;
-    });
-    if (url) {
-      image.dataset.url = url;
-      frame.append(image, retry);
-      if (index === first) image.src = url;
-      observer.observe(frame);
-    } else {
-      frame.textContent = "No se pudo abrir la página " + (index + 1) + ".";
-    }
-    frames.append(frame);
-  });
-  webtoonPages.replaceChildren(frames);
-  webtoonPages.hidden = false;
-  sizeReader();
-  centerReader();
-}
-
-function clearWebtoon() {
-  webtoonObserver?.disconnect();
-  webtoonObserver = null;
-  webtoonPages.hidden = true;
-  webtoonPages.replaceChildren();
-}
-
-function resetReader(title, message) {
-  cancel("pages");
-  reading = null;
-  downloadButton.hidden = true;
-  downloadStatus.textContent = "";
-  pages = [];
-  current = 0;
-  pageProgress = 0;
-  page.hidden = true;
-  page.removeAttribute("src");
-  clearWebtoon();
-  updateControls();
-  byId("chapter-title").textContent = title;
-  readerStatus.textContent = message;
-}
-
-function showPage(index, fraction = 0) {
-  if (index < 0 || index >= pages.length) return;
-  current = index;
-  updateControls();
-  if (readerMode.value === "webtoon") {
-    readerStatus.textContent = "";
-    if (webtoonPages.hidden) renderWebtoon(index);
-    scrollToWebtoon({ index, fraction });
-    return;
-  }
-  pageProgress = fraction;
-  page.hidden = true;
-  page.alt = "Página " + (index + 1) + " de " + pages.length;
-  readerStatus.textContent = "Cargando página…";
-  const imageUrl = readerPageUrl(pages[index]);
-  if (!imageUrl) {
-    readerStatus.textContent = "No se pudo abrir esta página.";
-    return;
-  }
-  if (page.src === imageUrl && page.complete && page.naturalWidth) {
-    revealPage();
-  } else {
-    page.src = imageUrl;
-  }
-}
-
-function revealPage() {
-  if (!pages.length || readerMode.value === "webtoon") return;
-  page.hidden = false;
-  readerStatus.textContent = "";
-  sizeReader();
-  canvas.scrollTop = pageProgress * page.offsetHeight;
-  centerReader();
-}
-
-page.addEventListener("load", revealPage);
-page.addEventListener("error", () => {
-  if (!pages.length || readerMode.value === "webtoon") return;
-  page.hidden = true;
-  readerStatus.textContent = "No se pudo abrir esta página. Vuelve a elegir el capítulo.";
-});
-previous.addEventListener("click", () => showPage(current - 1));
-next.addEventListener("click", () => showPage(current + 1));
-readerMode.addEventListener("change", () => {
-  const { index, fraction } = readingPosition();
-  const mode = readerMode.value;
-  byId("reader-fit-option").hidden = mode === "webtoon";
-  byId("reader-page-controls").dir = mode === "manga" ? "rtl" : "ltr";
-  page.hidden = true;
-  page.removeAttribute("src");
-  clearWebtoon();
-  showPage(index, fraction);
-});
-readerFit.addEventListener("change", () => {
-  sizeReader();
-  canvas.scrollTop = 0;
-  centerReader();
-});
-zoomOut.addEventListener("click", () => applyZoom(Math.max(minZoom, zoom - zoomStep)));
-zoomReset.addEventListener("click", () => applyZoom(100));
-zoomIn.addEventListener("click", () => applyZoom(Math.min(maxZoom, zoom + zoomStep)));
-new ResizeObserver(() => {
-  if (canvas.clientWidth) resizeReading();
-}).observe(canvas);
-canvas.addEventListener("scroll", () => {
-  if (!reader.hidden && !webtoonPages.hidden) syncWebtoonCounter();
-});
-
-function openChapter(chapter) {
-  catalogView.hidden = true;
-  reader.hidden = false;
-  backToCatalog.hidden = !catalogPage?.number;
-  resetReader(chapter.label || chapter.name, "Cargando capítulo…");
-  reading = chapter;
-  showDownloadStatus(chapter);
-  request("pages", "pages", { chapter: chapter.id }, readerStatus, "Cargando capítulo…", (data) => {
-    pages = data.pages;
-    if (pages.length) showPage(0);
-    else readerStatus.textContent = "Este capítulo no tiene páginas.";
-  });
-}
-
-function openManga(manga, autoOpen = false) {
-  resetReader("Lector", "Selecciona un capítulo para empezar.");
-  chapters.replaceChildren();
-  byId("chapter-list").hidden = false;
-  byId("book-title").textContent = manga.title;
-  const status = byId("chapter-status");
-  request("chapters", "chapters", { manga: manga.id }, status, "Cargando capítulos…", (data) => {
-    status.textContent = data.length ? "Capítulos" : "No se encontraron capítulos.";
-    renderEntries(chapters, data, "name", openChapter);
-    if (autoOpen && data.length) {
-      selectEntry(chapters, chapters.querySelector("button"));
-      openChapter(data[0]);
-    }
-  });
-}
-
-function clearSelection() {
-  resetCatalog();
-  cancel("search");
-  cancel("chapters");
-  resetReader("Lector", "Selecciona un capítulo para empezar.");
-  byId("chapter-list").hidden = true;
-  byId("search-status").textContent = "";
-  results.replaceChildren();
-  chapters.replaceChildren();
-}
-
-function searchTitles(title, openExact = false) {
-  clearSelection();
-  const status = byId("search-status");
-  if (!title) {
-    status.textContent = "Escribe el título que quieres buscar.";
-    query.focus();
-    return;
-  }
-  request("search", "search", { source: source.value, q: title }, status, "Buscando…", (data) => {
-    status.textContent = data.length ? "Resultados" : "No se encontraron títulos.";
-    renderEntries(results, data, "title", openManga);
-    if (openExact) {
-      const index = data.findIndex((book) => book.title === title);
-      if (index >= 0) {
-        selectEntry(results, results.querySelectorAll("button")[index]);
-        openManga(data[index], true);
-      }
-    }
-  });
-}
-
-function openLocalTitle(title) {
-  source.value = "0";
-  query.value = title;
-  searchTitles(title, true);
-}
-
-const browseButton = byId("browse");
-const catalogRetry = byId("catalog-retry");
-source.addEventListener("change", () => startCatalog());
-function openCatalog(focus = false) {
-  reader.hidden = true;
-  catalogView.hidden = false;
-  browseButton.hidden = true;
-  if (focus) catalogTitle.focus();
-}
-
-function resetCatalog() {
-  cancel("catalog");
-  catalogPage = null;
-  browseButton.hidden = !source.value;
-  catalogView.hidden = true;
-  reader.hidden = false;
-  backToCatalog.hidden = true;
-  catalogEntries.replaceChildren();
-}
-
-function setCatalogControls(pending = false) {
-  catalogPrev.setAttribute("aria-disabled", String(pending || !catalogPage || catalogPage.number <= 1));
-  catalogNext.setAttribute("aria-disabled", String(pending || !catalogPage?.hasNextPage));
-}
-
-async function loadCatalogPage(number) {
-  const state = catalogPage;
-  if (!state || stages.has("catalog")) return;
-  setCatalogControls(true);
-  catalogRetry.hidden = true;
-  await request("catalog", "browse", { source: state.source, page: number },
-    byId("catalog-status"), "Cargando página " + number + "…", (data) => {
-      if (catalogPage !== state) return;
-      if (!data.mangas.length && number > 1) {
-        state.hasNextPage = false;
-        byId("catalog-status").textContent = "Llegaste al final del catálogo.";
-        return;
-      }
-      state.number = number;
-      state.hasNextPage = data.hasNextPage;
-      byId("catalog-page").textContent = "Página " + number;
-      const count = data.mangas.length;
-      byId("catalog-status").textContent = count
-        ? count + (count === 1 ? " título en esta página." : " títulos en esta página.")
-        : "La fuente no devolvió títulos.";
-      renderEntries(catalogEntries, data.mangas, "title", (manga) => {
-        openManga(manga);
-        byId("book-title").focus();
-      }, true);
-      catalogBody.scrollTop = 0;
-    });
-  if (catalogPage === state) {
-    setCatalogControls();
-    catalogRetry.hidden = state.number !== 0;
-  }
-}
-
-function startCatalog(focus = false) {
-  if (!source.value) return;
-  if (catalogPage?.source === source.value && catalogPage.number) {
-    openCatalog(focus);
-    return;
-  }
-  clearSelection();
-  catalogPage = { source: source.value, number: 0, hasNextPage: false };
-  catalogTitle.textContent = "Catálogo · " + source.selectedOptions[0].textContent;
-  byId("catalog-page").textContent = "Página 1";
-  openCatalog(focus);
-  loadCatalogPage(1);
-}
-browseButton.addEventListener("click", () => startCatalog(true));
-catalogRetry.addEventListener("click", () => loadCatalogPage(1));
-catalogPrev.addEventListener("click", () => {
-  if (catalogPrev.getAttribute("aria-disabled") === "false") loadCatalogPage(catalogPage.number - 1);
-});
-catalogNext.addEventListener("click", () => {
-  if (catalogNext.getAttribute("aria-disabled") === "false") loadCatalogPage(catalogPage.number + 1);
-});
-backToCatalog.addEventListener("click", () => openCatalog(true));
-byId("search-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  searchTitles(query.value.trim());
-});
-byId("demo").addEventListener("click", () => openLocalTitle("La estación de lluvia"));
-
-const chapterFile = byId("chapter-file");
-chapterFile.addEventListener("change", async () => {
-  const file = chapterFile.files[0];
-  if (!file) return;
-  chapterFile.disabled = true;
-  const status = byId("import-status");
-  status.textContent = "Importando capítulo…";
-  try {
-    if (!file.size || file.size > 256 * 1024 * 1024) throw new Error("El archivo debe pesar entre 1 byte y 256 MB.");
-    const url = new URL("client/import", location.href);
-    url.searchParams.set("name", file.name);
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/octet-stream" },
-      body: file,
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "No se pudo importar el capítulo.");
-    status.textContent = "Capítulo importado.";
-    openLocalTitle(data.title);
-  } catch (error) {
-    status.textContent = error instanceof TypeError
-      ? "Se perdió la conexión durante la importación. Intenta de nuevo."
-      : error.message;
-  } finally {
-    chapterFile.value = "";
-    chapterFile.disabled = false;
-  }
-});
-
-document.addEventListener("keydown", (event) => {
-  if (reader.hidden || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-      || event.target.closest("input, select, textarea, [contenteditable]")) return;
-  if (readerMode.value === "webtoon") {
-    if (webtoonPages.hidden) return;
-    const distance = { ArrowUp: -48, ArrowDown: 48, PageUp: -canvas.clientHeight * 0.9, PageDown: canvas.clientHeight * 0.9 };
-    if (!Object.hasOwn(distance, event.key)) return;
-    canvas.scrollBy(0, distance[event.key]);
-    event.preventDefault();
-    return;
-  }
-  const manga = readerMode.value === "manga";
-  const forward = manga ? "ArrowLeft" : "ArrowRight";
-  const backward = manga ? "ArrowRight" : "ArrowLeft";
-  if (event.key === forward && !next.disabled) showPage(current + 1);
-  else if (event.key === backward && !previous.disabled) showPage(current - 1);
-  else return;
-  event.preventDefault();
-});
-
-async function showDownloadStatus(chapter) {
-  try {
-    const status = await fetchJson("download", { chapter: chapter.id });
-    await monitorDownload(chapter, status);
-  } catch (error) {
-    if (chapter === reading) downloadStatus.textContent = error.message;
-  }
-}
-async function postJson(route, params) {
-  const url = new URL("client/" + route, location.href);
-  url.search = new URLSearchParams(params);
-  const response = await fetch(url, { method: "POST" });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "No se pudo completar la solicitud.");
-  return data;
-}
-
-let extensions = [];
-const extensionFilter = byId("extension-filter");
-const extensionStatus = byId("extension-status");
-
-function renderExtensions() {
-  const filter = extensionFilter.value.trim().toLocaleLowerCase();
-  const matches = extensions.filter((extension) =>
-    (extension.name + " " + extension.lang).toLocaleLowerCase().includes(filter));
-  const rows = matches.slice(0, 50);
-  extensionStatus.textContent = matches.length > rows.length
-    ? "Primeras 50 coincidencias. Escribe para filtrar."
-    : matches.length === 1 ? "1 coincidencia." : matches.length + " coincidencias.";
-  byId("extension-entries").replaceChildren(...rows.map((extension) => {
-    const item = document.createElement("li");
-    const action = document.createElement("button");
-    action.type = "button";
-    action.textContent = extension.isInstalled ? extension.name + " · Instalada" : "Instalar " + extension.name;
-    action.disabled = extension.isInstalled;
-    action.addEventListener("click", async () => {
-      action.disabled = true;
-      extensionStatus.textContent = "Instalando " + extension.name + "…";
-      try {
-        const before = new Set(Array.from(source.options, (option) => option.value));
-        await postJson("install", { package: extension.pkgName });
-        extension.isInstalled = true;
-        const items = await refreshSources();
-        const added = items.filter(({ id }) => !before.has(id));
-        if (added.length === 1) {
-          source.value = added[0].id;
-          source.dispatchEvent(new Event("change"));
-        }
-        renderExtensions();
-        extensionStatus.textContent = extension.name + " está disponible en Fuente.";
-      } catch (error) {
-        action.disabled = extension.isInstalled;
-        extensionStatus.textContent = error.message;
-      }
-    });
-    item.append(action);
-    return item;
-  }));
-}
-
-extensionFilter.addEventListener("input", renderExtensions);
-byId("load-extensions").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  button.disabled = true;
-  extensionStatus.textContent = "Consultando Keiyoushi…";
-  try {
-    extensions = await postJson("extensions", {});
-    extensionFilter.disabled = false;
-    renderExtensions();
-  } catch (error) {
-    extensionStatus.textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-});
-
-function refreshDownloads() {
-  const status = byId("downloads-status");
-  request("downloads", "downloads", {}, status, "Buscando descargas…", (rows) => {
-    status.textContent = rows.length ? "" : "Aún no hay capítulos descargados.";
-    const items = rows.map((row) => ({ ...row, label: row.manga.title + " · " + row.name }));
-    renderEntries(byId("downloaded-entries"), items, "label", openChapter);
-  });
-}
-
-byId("downloads").addEventListener("toggle", (event) => {
-  if (event.currentTarget.open) refreshDownloads();
-});
-
-const downloadButton = byId("download");
-const downloadStatus = byId("download-status");
-let reading = null;
-
-function applyDownload(state) {
-  const messages = {
-    QUEUED: "En cola…",
-    DOWNLOADING: "Descargando…",
-    FINISHED: "Disponible sin conexión",
-    LOCAL: "Archivo local",
-    ERROR: "No se pudo descargar. Intenta de nuevo.",
-    NONE: "",
+  document.body.append(node);
+  const rect = anchor instanceof Element ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, bottom: anchor.y, top: anchor.y };
+  const width = node.offsetWidth;
+  const height = node.offsetHeight;
+  let left = anchor instanceof Element ? rect.right - width : rect.left;
+  let top = rect.bottom + 6;
+  if (left < 8) left = 8;
+  if (left + width > innerWidth - 8) left = innerWidth - width - 8;
+  if (top + height > innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+  node.style.left = left + "px";
+  node.style.top = top + "px";
+  node.querySelector("button")?.focus();
+  const close = (event) => {
+    if (event.type === "keydown" && event.key !== "Escape") return;
+    if (event.type === "pointerdown" && node.contains(event.target)) return;
+    node.remove();
+    document.removeEventListener("pointerdown", close, true);
+    document.removeEventListener("keydown", close, true);
   };
-  const active = state.state === "QUEUED" || state.state === "DOWNLOADING";
-  downloadStatus.textContent = messages[state.state] || "";
-  downloadButton.hidden = state.state === "LOCAL" || state.state === "FINISHED";
-  downloadButton.disabled = active;
-  return active;
+  setTimeout(() => {
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", close, true);
+  });
 }
 
-async function monitorDownload(chapter, state) {
-  for (let attempt = 0; chapter === reading && applyDownload(state); attempt++) {
-    if (attempt >= 60) {
-      downloadStatus.textContent = "La descarga sigue activa. Consulta Descargas al terminar.";
+function showDialog(build) {
+  return new Promise((resolve) => {
+    const done = (value) => { dialog.close(); resolve(value); };
+    fill(dialog, el("div", { class: "dialog-body" }, build(done)));
+    dialog.onclose = () => resolve(undefined);
+    dialog.showModal();
+  });
+}
+
+function confirmDialog(title, text, accept = "Aceptar", danger = false) {
+  return showDialog((done) => [
+    el("h2", { text: title }),
+    el("p", { class: "muted", text }),
+    el("div", { class: "dialog-actions" },
+      el("button", { class: "btn", type: "button", text: "Cancelar", onclick: () => done(false) }),
+      el("button", { class: "btn " + (danger ? "btn-danger" : "btn-primary"), type: "button", text: accept, onclick: () => done(true) })),
+  ]);
+}
+
+function promptDialog(title, value = "", placeholder = "") {
+  return showDialog((done) => {
+    const input = el("input", { class: "input", value, placeholder, maxlength: "64" });
+    setTimeout(() => input.focus());
+    input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); done(input.value.trim()); } });
+    return [el("h2", { text: title }), input, el("div", { class: "dialog-actions" },
+      el("button", { class: "btn", type: "button", text: "Cancelar", onclick: () => done(null) }),
+      el("button", { class: "btn btn-primary", type: "button", text: "Guardar", onclick: () => done(input.value.trim()) }))];
+  });
+}
+
+/* =================================================================== */
+/* API                                                                  */
+const api = {
+  async get(route, params = {}, signal) {
+    const url = new URL("client/" + route, location.href);
+    url.search = new URLSearchParams(params);
+    return handle(await fetch(url, { signal }).catch(offline));
+  },
+  async post(route, body = {}) {
+    const url = new URL("client/" + route, location.href);
+    return handle(await fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }).catch(offline));
+  },
+};
+function offline(error) {
+  if (error.name === "AbortError") throw error;
+  setEngine("error", "Conexión local interrumpida");
+  throw new Error("Se perdió la conexión con Yomu-Mihon. Vuelve a abrir la aplicación.");
+}
+async function handle(response) {
+  let data = null;
+  try { data = await response.json(); } catch { data = {}; }
+  if (data?.code === "engine_unavailable") setEngine("error", "Suwayomi desconectado");
+  if (!response.ok) throw Object.assign(new Error(data.error || "La solicitud falló."), { code: data.code, status: response.status });
+  return data;
+}
+function setEngine(state, text) {
+  const dot = document.getElementById("engine-dot");
+  dot.dataset.state = state;
+  dot.title = text;
+  dot.setAttribute("aria-label", text);
+}
+
+/* =================================================================== */
+/* Settings                                                             */
+const DEFAULTS = {
+  theme: "dark",
+  libraryStyle: "compact",
+  librarySize: "medium",
+  libraryBadges: true,
+  libraryContinue: true,
+  librarySort: "title",
+  librarySortDesc: false,
+  libraryFilter: { unread: false, downloaded: false, started: false, completed: false },
+  libraryCategory: null,
+  updateOnStart: false,
+  readerMode: "rtl",
+  fit: "screen",
+  doublePage: false,
+  doubleOffset: true,
+  background: "black",
+  pageNumber: true,
+  tapZones: true,
+  invertTaps: false,
+  animate: true,
+  preload: 4,
+  webtoonWidth: 70,
+  chapterSort: "source",
+  chapterSortDesc: true,
+  browseLangs: ["es", "en", "all"],
+};
+let settings = structuredClone(DEFAULTS);
+let saveTimer = 0;
+function saveSettings(patch) {
+  Object.assign(settings, patch);
+  applyTheme();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => api.post("settings", { value: settings }).catch((error) => toast("No se guardaron los ajustes: " + error.message, true)), 400);
+}
+function applyTheme() {
+  document.documentElement.dataset.theme = settings.theme === "light" ? "light" : "dark";
+}
+
+/* =================================================================== */
+/* Shared state                                                         */
+const state = {
+  sources: null,
+  library: null,
+  extensions: null,
+  sourceCache: new Map(),
+  details: new Map(),
+};
+
+async function loadSources(force = false) {
+  if (!state.sources || force) state.sources = await api.get("sources");
+  return state.sources;
+}
+async function loadLibrary(force = false) {
+  if (!state.library || force) state.library = await api.get("library");
+  return state.library;
+}
+function sourceName(id) {
+  return state.sources?.find((source) => source.id === String(id))?.name || "";
+}
+
+/* =================================================================== */
+/* Router                                                               */
+let routeToken = 0;
+let cleanup = [];
+function onLeave(fn) { cleanup.push(fn); }
+const routes = {
+  biblioteca: renderLibrary,
+  novedades: renderUpdates,
+  historial: renderHistory,
+  explorar: renderExplore,
+  fuente: renderSource,
+  manga: renderManga,
+  descargas: renderDownloads,
+  mas: renderMore,
+};
+
+function navigate(path) {
+  if (location.hash === "#/" + path) route();
+  else location.hash = "#/" + path;
+}
+
+function route() {
+  if (readerOpen()) closeReader(true);
+  cleanup.forEach((fn) => fn());
+  cleanup = [];
+  document.querySelector(".menu")?.remove();
+  const [name = "biblioteca", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
+  const handler = routes[name] || renderLibrary;
+  const section = name === "fuente" ? "explorar" : name === "manga" ? mangaFrom : name;
+  for (const link of document.querySelectorAll(".rail-item")) {
+    if (link.dataset.section === section) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  const token = ++routeToken;
+  const page = el("div", { class: "page" });
+  fill(view, page);
+  view.scrollTop = 0;
+  handler(page, rest.map(decodeURIComponent), () => token === routeToken);
+}
+
+function loading() { return el("div", { class: "center" }, el("div", { class: "spinner", role: "status", "aria-label": "Cargando" })); }
+function empty(face, text, ...actions) { return el("div", { class: "empty" }, el("div", { class: "face", text: face }), el("p", { text }), actions); }
+function errorBox(error, retry) {
+  return el("div", { class: "empty" }, el("div", { class: "face", text: "(・_・;)" }), el("p", { text: error.message }),
+    retry ? el("button", { class: "btn", type: "button", text: "Reintentar", onclick: retry }) : null);
+}
+function topbar(title, ...actions) {
+  return el("header", { class: "topbar" }, title instanceof Node ? title : el("h1", { text: title }), actions);
+}
+function iconButton(name, label, onclick, props = {}) {
+  return el("button", { class: "icon-btn", type: "button", "aria-label": label, title: label, onclick, ...props }, icon(name));
+}
+function searchBox(placeholder, value, oninput, onenter) {
+  const input = el("input", { type: "search", placeholder, value: value || "", "aria-label": placeholder });
+  if (oninput) input.addEventListener("input", () => oninput(input.value));
+  if (onenter) input.addEventListener("keydown", (event) => { if (event.key === "Enter") onenter(input.value.trim()); });
+  return el("label", { class: "search" }, icon("search"), input);
+}
+
+/* =================================================================== */
+/* Library                                                              */
+const STATUS = {
+  ONGOING: "En curso", COMPLETED: "Completado", LICENSED: "Licenciado", PUBLISHING_FINISHED: "Publicación terminada",
+  CANCELLED: "Cancelado", ON_HIATUS: "En pausa", UNKNOWN: "Estado desconocido",
+};
+const SORTS = {
+  title: "Alfabético", lastRead: "Última lectura", lastUpdate: "Último capítulo nuevo",
+  unread: "Capítulos sin leer", total: "Total de capítulos", added: "Fecha de adición",
+};
+
+async function renderLibrary(page, _args, alive) {
+  let query = "";
+  const grid = el("div", { class: "grid" });
+  const tabs = el("div", { class: "tabs", role: "tablist" });
+  const updateButton = iconButton("refresh", "Actualizar biblioteca", () => runLibraryUpdate(updateButton));
+  page.append(
+    topbar("Biblioteca",
+      searchBox("Buscar en la biblioteca", "", (value) => { query = value.trim().toLocaleLowerCase(); draw(); }),
+      iconButton("filter", "Filtrar y ordenar", (event) => libraryOptions(event.currentTarget, draw)),
+      iconButton("grid", "Visualización", (event) => libraryDisplay(event.currentTarget, draw)),
+      updateButton),
+    tabs, grid);
+  grid.replaceWith(loading());
+  let data;
+  try {
+    [data] = await Promise.all([loadLibrary(true), loadSources().catch(() => [])]);
+  } catch (error) {
+    page.querySelector(".center")?.replaceWith(errorBox(error, () => route()));
+    return;
+  }
+  if (!alive()) return;
+  page.querySelector(".center")?.replaceWith(grid);
+
+  function draw() {
+    const { categories, mangas } = data;
+    const used = new Set(mangas.flatMap((manga) => manga.categories.length ? manga.categories : [0]));
+    const visible = categories.filter((category) => category.id !== 0 || used.has(0) || categories.length === 1);
+    const showTabs = visible.length > 1;
+    let current = settings.libraryCategory;
+    if (!visible.some((category) => category.id === current)) current = visible[0]?.id ?? 0;
+    const inCategory = (manga, id) => (manga.categories.length ? manga.categories : [0]).includes(id);
+    const f = settings.libraryFilter;
+    const matches = (manga) => (!query || manga.title.toLocaleLowerCase().includes(query) || manga.author.toLocaleLowerCase().includes(query))
+      && (!f.unread || manga.unread > 0) && (!f.downloaded || manga.downloaded > 0)
+      && (!f.started || manga.lastReadAt > 0) && (!f.completed || manga.status === "COMPLETED");
+    tabs.hidden = !showTabs;
+    fill(tabs, ...visible.map((category) => {
+      const count = mangas.filter((manga) => inCategory(manga, category.id) && matches(manga)).length;
+      return el("button", {
+        type: "button", class: "chip", role: "tab", "aria-selected": String(category.id === current),
+        onclick: () => { saveSettings({ libraryCategory: category.id }); draw(); },
+      }, el("span", { text: category.id === 0 ? "Predeterminada" : category.name }), el("span", { class: "count", text: String(count) }));
+    }));
+    const rows = mangas.filter((manga) => (!showTabs || inCategory(manga, current)) && matches(manga));
+    const key = {
+      title: (manga) => manga.title.toLocaleLowerCase(),
+      lastRead: (manga) => manga.lastReadAt, lastUpdate: (manga) => manga.lastFetchedAt,
+      unread: (manga) => manga.unread, total: (manga) => manga.total, added: (manga) => manga.inLibraryAt,
+    }[settings.librarySort] || ((manga) => manga.title);
+    rows.sort((a, b) => {
+      const x = key(a); const y = key(b);
+      const result = typeof x === "string" ? x.localeCompare(y, "es") : x - y;
+      return settings.librarySortDesc ? -result : result;
+    });
+    grid.dataset.style = settings.libraryStyle;
+    grid.dataset.size = settings.librarySize;
+    if (!mangas.length) {
+      fill(grid, empty("(´･ω･`)", "Tu biblioteca está vacía. Busca títulos en Explorar y añádelos con el corazón.",
+        el("button", { class: "btn btn-primary", type: "button", text: "Ir a Explorar", onclick: () => navigate("explorar") })));
+      grid.style.display = "block";
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 1800));
-    if (chapter !== reading) return;
-    state = await fetchJson("download", { chapter: chapter.id });
+    grid.style.display = "";
+    if (!rows.length) {
+      fill(grid, empty("(・・ )?", query ? "Ningún título coincide con la búsqueda." : "No hay títulos con estos filtros."));
+      grid.style.display = "block";
+      return;
+    }
+    fill(grid, ...rows.map((manga, index) => libraryCard(manga, index)));
   }
-  if (chapter === reading && state.state === "FINISHED" && byId("downloads").open) refreshDownloads();
+
+  function libraryCard(manga, index) {
+    const badges = settings.libraryBadges ? el("div", { class: "badges" },
+      manga.downloaded ? el("span", { class: "badge-dl", text: String(manga.downloaded) }) : null,
+      manga.unread ? el("span", { class: "badge-unread", text: String(manga.unread) }) : null) : null;
+    const card = el("button", {
+      type: "button", class: "card", title: manga.title,
+      onclick: () => openManga(manga.id, "biblioteca"),
+      oncontextmenu: (event) => { event.preventDefault(); mangaContext({ x: event.clientX, y: event.clientY }, manga, () => refresh()); },
+    }, coverImage(manga.cover, manga.title, index < 12), badges, el("span", { class: "card-title", text: manga.title }));
+    if (settings.libraryContinue && manga.unread) {
+      const go = el("span", { class: "continue", role: "button", tabindex: "0", title: "Continuar leyendo", "aria-label": "Continuar " + manga.title,
+        onclick: (event) => { event.stopPropagation(); continueReading(manga.id, refresh); },
+        onkeydown: (event) => { if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); continueReading(manga.id, refresh); } } }, icon("play"));
+      card.querySelector(".cover").append(go);
+    }
+    return card;
+  }
+
+  async function refresh() {
+    try { data = await loadLibrary(true); if (alive()) draw(); } catch (error) { toast(error.message, true); }
+  }
+  draw();
+  if (settings.updateOnStart && !renderLibrary.started) {
+    renderLibrary.started = true;
+    runLibraryUpdate(updateButton);
+  }
+  renderLibrary.refresh = refresh;
+  onLeave(() => { renderLibrary.refresh = null; });
 }
 
-downloadButton.addEventListener("click", async () => {
-  const chapter = reading;
-  if (!chapter) return;
-  downloadButton.disabled = true;
-  downloadStatus.textContent = "Solicitando descarga…";
+function libraryOptions(anchor, redraw) {
+  const f = settings.libraryFilter;
+  const toggleFilter = (key) => { saveSettings({ libraryFilter: { ...f, [key]: !f[key] } }); redraw(); };
+  menu(anchor, [
+    { label: "Filtrar" },
+    { text: "Sin leer", checked: f.unread, action: () => toggleFilter("unread") },
+    { text: "Descargados", checked: f.downloaded, action: () => toggleFilter("downloaded") },
+    { text: "Empezados", checked: f.started, action: () => toggleFilter("started") },
+    { text: "Completados", checked: f.completed, action: () => toggleFilter("completed") },
+    "-",
+    { label: "Ordenar" },
+    ...Object.entries(SORTS).map(([value, text]) => ({
+      text: text + (settings.librarySort === value ? (settings.librarySortDesc ? "  ↓" : "  ↑") : ""), checked: settings.librarySort === value,
+      action: () => { saveSettings(settings.librarySort === value ? { librarySortDesc: !settings.librarySortDesc } : { librarySort: value, librarySortDesc: value !== "title" }); redraw(); },
+    })),
+  ]);
+}
+
+function libraryDisplay(anchor, redraw) {
+  const set = (patch) => { saveSettings(patch); redraw(); };
+  menu(anchor, [
+    { label: "Estilo" },
+    { text: "Cuadrícula compacta", checked: settings.libraryStyle === "compact", action: () => set({ libraryStyle: "compact" }) },
+    { text: "Cuadrícula cómoda", checked: settings.libraryStyle === "comfortable", action: () => set({ libraryStyle: "comfortable" }) },
+    "-",
+    { label: "Tamaño" },
+    { text: "Pequeño", checked: settings.librarySize === "small", action: () => set({ librarySize: "small" }) },
+    { text: "Mediano", checked: settings.librarySize === "medium", action: () => set({ librarySize: "medium" }) },
+    { text: "Grande", checked: settings.librarySize === "large", action: () => set({ librarySize: "large" }) },
+    "-",
+    { text: "Insignias de capítulos", checked: settings.libraryBadges, action: () => set({ libraryBadges: !settings.libraryBadges }) },
+    { text: "Botón continuar", checked: settings.libraryContinue, action: () => set({ libraryContinue: !settings.libraryContinue }) },
+  ]);
+}
+
+let updatePoll = 0;
+async function runLibraryUpdate(button) {
   try {
-    const status = await postJson("download", { chapter: chapter.id });
-    await monitorDownload(chapter, status);
+    if (button) button.disabled = true;
+    let status = await api.post("update-library", {});
+    toast("Actualizando la biblioteca…");
+    clearInterval(updatePoll);
+    updatePoll = setInterval(async () => {
+      try {
+        status = await api.get("update-status");
+        if (button?.isConnected) button.title = status.running ? "Actualizando " + status.finished + " / " + status.total : "Actualizar biblioteca";
+        if (!status.running) {
+          clearInterval(updatePoll);
+          if (button?.isConnected) button.disabled = false;
+          toast("Biblioteca actualizada.");
+          renderLibrary.refresh?.();
+          refreshBadges();
+          if (location.hash.startsWith("#/novedades")) route();
+        }
+      } catch (error) {
+        clearInterval(updatePoll);
+        if (button?.isConnected) button.disabled = false;
+      }
+    }, 1500);
   } catch (error) {
-    if (chapter !== reading) return;
-    downloadStatus.textContent = error.message;
-    downloadButton.disabled = false;
+    if (button) button.disabled = false;
+    toast(error.message, true);
   }
-});
-
-async function refreshSources() {
-  const selected = source.value;
-  const items = await fetchJson("sources", {});
-  source.replaceChildren(...items.map(({ id, name }) => new Option(name, id)));
-  if (items.some(({ id }) => id === selected)) source.value = selected;
-  source.disabled = !items.length;
-  byId("search").disabled = !items.length;
-  byId("engine-status").textContent = items.length ? "Suwayomi conectado" : "No hay fuentes disponibles";
-  const hasLocal = items.some(({ id }) => id === "0");
-  byId("demo").disabled = !hasLocal;
-  chapterFile.disabled = !hasLocal;
-  browseButton.hidden = !items.length || !catalogView.hidden;
-  return items;
 }
 
-refreshSources().then(() => startCatalog()).catch(() => {
-  byId("engine-status").textContent = "No se pudo cargar Suwayomi. Vuelve a abrir la aplicación.";
-});
+function mangaContext(point, manga, after) {
+  menu(point, [
+    { text: "Abrir ficha", icon: "info", action: () => openManga(manga.id, "biblioteca") },
+    manga.unread ? { text: "Continuar leyendo", icon: "play", action: () => continueReading(manga.id, after) } : null,
+    { text: "Marcar todo como leído", icon: "checkAll", action: async () => {
+      const details = await api.get("manga", { manga: manga.id });
+      const ids = details.chapters.filter((chapter) => !chapter.read).map((chapter) => chapter.id);
+      if (ids.length) await api.post("chapters", { ids, read: true });
+      after?.();
+    } },
+    { text: "Categorías…", icon: "label", action: async () => { await chooseCategories(manga.id, manga.categories); after?.(); } },
+    "-",
+    { text: "Quitar de la biblioteca", icon: "trash", action: async () => {
+      await api.post("library", { manga: manga.id, inLibrary: false });
+      toast("Se quitó «" + manga.title + "» de la biblioteca.");
+      after?.();
+    } },
+  ]);
+}
+
+async function chooseCategories(mangaId, current) {
+  const library = await loadLibrary(true);
+  const categories = library.categories.filter((category) => category.id !== 0);
+  if (!categories.length) {
+    const name = await promptDialog("Crear una categoría", "", "Por ejemplo: Leyendo");
+    if (!name) return null;
+    await api.post("category", { action: "create", name });
+    return chooseCategories(mangaId, current);
+  }
+  const chosen = await showDialog((done) => {
+    const boxes = categories.map((category) => {
+      const input = el("input", { type: "checkbox", value: String(category.id) });
+      input.checked = current.includes(category.id);
+      return { input, row: el("label", {}, input, el("span", { text: category.name })) };
+    });
+    return [
+      el("h2", { text: "Categorías" }),
+      el("div", { class: "dialog-list" }, boxes.map((box) => box.row)),
+      el("div", { class: "dialog-actions" },
+        el("button", { class: "btn", type: "button", text: "Nueva…", onclick: async () => {
+          done(null);
+          const name = await promptDialog("Nueva categoría");
+          if (name) { await api.post("category", { action: "create", name }); chooseCategories(mangaId, current); }
+        } }),
+        el("span", { class: "spacer" }),
+        el("button", { class: "btn", type: "button", text: "Cancelar", onclick: () => done(null) }),
+        el("button", { class: "btn btn-primary", type: "button", text: "Aceptar", onclick: () => done(boxes.filter((box) => box.input.checked).map((box) => Number(box.input.value))) })),
+    ];
+  });
+  if (!chosen) return null;
+  await api.post("manga-categories", { manga: mangaId, categories: chosen });
+  toast("Categorías actualizadas.");
+  return chosen;
+}
+
+/* =================================================================== */
+/* Reading                                                              */
+function pickContinue(chapters) {
+  const ordered = chapters.slice().sort((a, b) => a.sourceOrder - b.sourceOrder);
+  const started = ordered.filter((chapter) => !chapter.read && chapter.lastPageRead > 0)
+    .sort((a, b) => b.lastReadAt - a.lastReadAt)[0];
+  return started || ordered.find((chapter) => !chapter.read) || null;
+}
+
+async function continueReading(mangaId, after) {
+  try {
+    const details = await api.get("manga", { manga: mangaId });
+    const chapter = pickContinue(details.chapters);
+    if (!chapter) { toast("No quedan capítulos sin leer."); return; }
+    startReader(details, chapter.id, after);
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+function startReader(details, chapterId, after) {
+  let meta = {};
+  try { meta = JSON.parse(details.meta?.["yomu.lector"] || "{}"); } catch { meta = {}; }
+  openReader({
+    api, manga: details, chapters: details.chapters, chapterId,
+    settings: { ...settings }, mode: meta.mode,
+    toast,
+    onSettings: (patch) => saveSettings(patch),
+    onMode: (mode) => {
+      details.meta = { ...(details.meta || {}), "yomu.lector": JSON.stringify({ mode }) };
+      api.post("manga-meta", { manga: details.id, key: "yomu.lector", value: JSON.stringify({ mode }) }).catch(() => {});
+    },
+    onClose: ({ changed }) => {
+      state.library = null;
+      if (changed) refreshBadges();
+      after?.(changed);
+    },
+  });
+}
+
+/* =================================================================== */
+/* Manga details                                                        */
+let mangaFrom = "biblioteca";
+function openManga(id, from) {
+  mangaFrom = (from || "biblioteca").split("/")[0];
+  location.hash = "#/manga/" + id;
+}
+
+async function renderManga(page, [rawId], alive, refresh = false) {
+  const id = Number(rawId);
+  const holder = el("div", { class: "details" }, loading());
+  page.append(holder);
+  let data;
+  try {
+    data = await api.get("manga", { manga: id, ...(refresh ? { refresh: 1 } : {}) });
+  } catch (error) {
+    if (alive()) fill(holder, topbar(el("span", {}), iconButton("back", "Volver", () => history.back())), errorBox(error, () => route()));
+    return;
+  }
+  if (!alive()) return;
+  state.details.set(id, data);
+  if (data.warning) toast(data.warning, true);
+  let prefs = { filter: "all", downloaded: false, bookmarked: false, sort: settings.chapterSort, desc: settings.chapterSortDesc };
+  try { prefs = { ...prefs, ...JSON.parse(data.meta?.["yomu.capitulos"] || "{}") }; } catch { /* keep defaults */ }
+  const selection = new Set();
+  let anchorIndex = -1;
+  let visibleChapters = [];
+  let queue = new Map();
+  let pollTimer = 0;
+  onLeave(() => clearTimeout(pollTimer));
+
+  const listNode = el("div", { class: "list", role: "listbox", "aria-multiselectable": "true", "aria-label": "Capítulos" });
+  const headNode = el("div");
+  const fab = el("button", { class: "fab", type: "button" });
+  onLeave(() => fab.remove());
+
+  function hero() {
+    const synopsis = el("p", { class: "synopsis clamped", text: data.description || "Sin descripción." });
+    const more = data.description && data.description.length > 220
+      ? el("button", { class: "more-link", type: "button", text: "Mostrar más", onclick: (event) => {
+        const open = synopsis.classList.toggle("clamped");
+        event.currentTarget.textContent = open ? "Mostrar más" : "Mostrar menos";
+      } }) : null;
+    const libButton = el("button", {
+      class: "btn " + (data.inLibrary ? "btn-tonal" : ""), type: "button",
+      onclick: async () => {
+        try {
+          await api.post("library", { manga: id, inLibrary: !data.inLibrary });
+          data.inLibrary = !data.inLibrary;
+          state.library = null;
+          toast(data.inLibrary ? "Añadido a la biblioteca." : "Quitado de la biblioteca.");
+          if (data.inLibrary) {
+            const library = await loadLibrary(true);
+            if (library.categories.some((category) => category.id !== 0)) await chooseCategories(id, data.categories);
+          }
+          drawHero();
+        } catch (error) { toast(error.message, true); }
+      },
+    }, icon(data.inLibrary ? "heartFill" : "heart"), el("span", { text: data.inLibrary ? "En biblioteca" : "Añadir a biblioteca" }));
+    const node = el("section", { class: "hero" },
+      el("div", { class: "hero-bg", style: data.cover ? "background-image:url('" + data.cover + "')" : "" }),
+      el("div", { class: "hero-top" },
+        iconButton("back", "Volver", () => history.length > 1 ? history.back() : navigate("biblioteca")),
+        el("span", { class: "spacer" }),
+        iconButton("refresh", "Actualizar desde la fuente", () => renderMangaRefresh()),
+        iconButton("more", "Más opciones", (event) => menu(event.currentTarget, [
+          { text: "Categorías…", icon: "label", action: async () => { const chosen = await chooseCategories(id, data.categories); if (chosen) data.categories = chosen; } },
+          { text: "Marcar todo como leído", icon: "checkAll", action: () => markChapters(data.chapters.filter((c) => !c.read), { read: true }) },
+          { text: "Marcar todo como no leído", icon: "check", action: () => markChapters(data.chapters.filter((c) => c.read || c.lastPageRead), { read: false, lastPageRead: 0 }) },
+          { text: "Descargar no leídos", icon: "download", action: () => download(data.chapters.filter((c) => !c.read && !c.downloaded)) },
+          { text: "Descargar todo", icon: "download", action: () => download(data.chapters.filter((c) => !c.downloaded)) },
+        ]))),
+      el("div", { class: "hero-body" },
+        el("div", { class: "hero-cover" }, data.cover ? el("img", { src: data.cover, alt: "Portada de " + data.title }) : null),
+        el("div", {},
+          el("h1", { text: data.title }),
+          el("div", { class: "meta-line" },
+            data.author ? el("span", {}, icon("user"), data.author + (data.artist && data.artist !== data.author ? " · " + data.artist : "")) : null,
+            el("span", {}, icon("status"), STATUS[data.status] || data.status),
+            el("span", {}, icon("source"), data.sourceId === "0" ? "Archivos locales" : data.source || sourceName(data.sourceId) || "Fuente desconocida")),
+          el("div", { class: "hero-actions" }, libButton,
+            el("button", { class: "btn", type: "button", onclick: async () => { const chosen = await chooseCategories(id, data.categories); if (chosen) data.categories = chosen; } }, icon("label"), el("span", { text: "Categorías" }))))),
+      synopsis, more,
+      data.genre.length ? el("div", { class: "chips genres" }, data.genre.map((genre) => el("span", { class: "chip", text: genre }))) : null);
+    return node;
+  }
+
+  function drawHero() {
+    holder.querySelector(".hero")?.replaceWith(hero());
+  }
+
+  async function renderMangaRefresh() {
+    toast("Buscando capítulos nuevos…");
+    try {
+      data = await api.get("manga", { manga: id, refresh: 1 });
+      if (!alive()) return;
+      drawHero();
+      drawChapters();
+      toast("Ficha actualizada.");
+    } catch (error) {
+      toast(error.message, true);
+    }
+  }
+
+  function savePrefs() {
+    api.post("manga-meta", { manga: id, key: "yomu.capitulos", value: JSON.stringify(prefs) }).catch(() => {});
+  }
+
+  function chapterFilterMenu(anchor) {
+    const set = (patch) => { Object.assign(prefs, patch); savePrefs(); drawChapters(); };
+    menu(anchor, [
+      { label: "Filtrar" },
+      { text: "Todos", checked: prefs.filter === "all", action: () => set({ filter: "all" }) },
+      { text: "Sin leer", checked: prefs.filter === "unread", action: () => set({ filter: "unread" }) },
+      { text: "Leídos", checked: prefs.filter === "read", action: () => set({ filter: "read" }) },
+      { text: "Solo descargados", checked: prefs.downloaded, action: () => set({ downloaded: !prefs.downloaded }) },
+      { text: "Solo con marcador", checked: prefs.bookmarked, action: () => set({ bookmarked: !prefs.bookmarked }) },
+      "-",
+      { label: "Ordenar" },
+      ...Object.entries({ source: "Por fuente", number: "Por número", date: "Por fecha de subida" }).map(([value, text]) => ({
+        text: text + (prefs.sort === value ? (prefs.desc ? "  ↓" : "  ↑") : ""), checked: prefs.sort === value,
+        action: () => set(prefs.sort === value ? { desc: !prefs.desc } : { sort: value }),
+      })),
+    ]);
+  }
+
+  function chapterRow(chapter, index) {
+    const queued = queue.get(chapter.id);
+    let dlState = chapter.downloaded ? "done" : queued ? (queued.state === "DOWNLOADING" ? "downloading" : queued.state === "ERROR" ? "error" : "queued") : "none";
+    const dl = el("button", {
+      class: "dl-state", type: "button", dataset: { state: dlState },
+      title: { done: "Descargado · clic para borrar", downloading: "Descargando", queued: "En cola · clic para cancelar", error: "Error · clic para reintentar", none: "Descargar" }[dlState],
+      onclick: async (event) => {
+        event.stopPropagation();
+        try {
+          if (dlState === "done") {
+            if (await confirmDialog("Borrar descarga", "Se borrarán las páginas descargadas de «" + chapter.name + "». El capítulo sigue en la biblioteca.", "Borrar", true)) {
+              await api.post("delete-downloads", { ids: [chapter.id] });
+              chapter.downloaded = false;
+              drawChapters();
+            }
+          } else if (dlState === "queued" || dlState === "downloading") {
+            await api.post("queue", { action: "remove", ids: [chapter.id] });
+            queue.delete(chapter.id);
+            drawChapters();
+          } else {
+            await download([chapter]);
+          }
+        } catch (error) { toast(error.message, true); }
+      },
+    }, dlState === "downloading" ? el("span", { class: "dl-ring", style: "--p:" + (queued?.progress || 0) })
+      : icon(dlState === "done" ? "check" : dlState === "queued" ? "status" : "download"));
+    const sub = [];
+    if (chapter.uploadDate) sub.push(shortDate(chapter.uploadDate));
+    if (chapter.scanlator) sub.push(chapter.scanlator);
+    const progress = !chapter.read && chapter.lastPageRead > 0
+      ? el("span", { class: "ch-progress", text: "Página " + (chapter.lastPageRead + 1) }) : null;
+    const row = el("div", {
+      class: "chapter" + (chapter.read ? " read" : ""), role: "option", tabindex: "0",
+      "aria-selected": String(selection.has(chapter.id)),
+      onclick: (event) => chapterClick(event, chapter, index),
+      onkeydown: (event) => { if (event.key === "Enter") chapterClick(event, chapter, index); if (event.key === " ") { event.preventDefault(); toggleSelect(chapter, index, event.shiftKey); } },
+      oncontextmenu: (event) => { event.preventDefault(); chapterContext({ x: event.clientX, y: event.clientY }, chapter); },
+    },
+    el("div", {},
+      el("div", { class: "ch-name" }, chapter.bookmarked ? icon("bookmarkFill") : null, el("span", { text: chapter.name })),
+      el("div", { class: "ch-sub" }, sub.map((text, i) => [i ? el("span", { text: "·" }) : null, el("span", { text })]), progress ? [sub.length ? el("span", { text: "·" }) : null, progress] : null)),
+    data.sourceId === "0" ? null : dl);
+    return row;
+  }
+
+  function chapterClick(event, chapter, index) {
+    if (event.ctrlKey || event.shiftKey || selection.size) {
+      toggleSelect(chapter, index, event.shiftKey);
+      return;
+    }
+    startReader(data, chapter.id, async (changed) => {
+      if (!alive()) return;
+      if (changed) {
+        try { data = await api.get("manga", { manga: id }); } catch { /* keep local */ }
+        if (alive()) drawChapters();
+      }
+    });
+  }
+
+  function toggleSelect(chapter, index, range) {
+    if (range && anchorIndex >= 0) {
+      const [from, to] = [Math.min(anchorIndex, index), Math.max(anchorIndex, index)];
+      for (let i = from; i <= to; i++) selection.add(visibleChapters[i].id);
+    } else if (selection.has(chapter.id)) {
+      selection.delete(chapter.id);
+    } else {
+      selection.add(chapter.id);
+    }
+    anchorIndex = index;
+    drawChapters();
+  }
+
+  function chapterContext(point, chapter) {
+    const older = data.chapters.filter((c) => c.sourceOrder < chapter.sourceOrder && !c.read);
+    menu(point, [
+      chapter.read ? { text: "Marcar como no leído", icon: "check", action: () => markChapters([chapter], { read: false, lastPageRead: 0 }) }
+        : { text: "Marcar como leído", icon: "check", action: () => markChapters([chapter], { read: true }) },
+      older.length ? { text: "Marcar anteriores como leídos", icon: "checkAll", action: () => markChapters(older, { read: true }) } : null,
+      { text: chapter.bookmarked ? "Quitar marcador" : "Añadir marcador", icon: "bookmark", action: () => markChapters([chapter], { bookmarked: !chapter.bookmarked }) },
+      chapter.downloaded ? { text: "Borrar descarga", icon: "trash", action: () => deleteDownloads([chapter]) } : { text: "Descargar", icon: "download", action: () => download([chapter]) },
+      "-",
+      { text: "Seleccionar", icon: "check", action: () => { selection.add(chapter.id); drawChapters(); } },
+    ]);
+  }
+
+  async function markChapters(chapters, patch) {
+    if (!chapters.length) return;
+    try {
+      await api.post("chapters", { ids: chapters.map((c) => c.id), ...patch });
+      for (const chapter of chapters) {
+        if ("read" in patch) chapter.read = patch.read;
+        if ("bookmarked" in patch) chapter.bookmarked = patch.bookmarked;
+        if ("lastPageRead" in patch) chapter.lastPageRead = patch.lastPageRead;
+      }
+      selection.clear();
+      state.library = null;
+      refreshBadges();
+      drawChapters();
+    } catch (error) { toast(error.message, true); }
+  }
+
+  async function download(chapters) {
+    const ids = chapters.filter((c) => !c.downloaded).map((c) => c.id);
+    if (!ids.length) { toast("No hay capítulos para descargar."); return; }
+    try {
+      const status = await api.post("download", { ids });
+      applyQueue(status);
+      toast(ids.length === 1 ? "Capítulo en cola." : ids.length + " capítulos en cola.");
+      selection.clear();
+      drawChapters();
+      poll();
+    } catch (error) { toast(error.message, true); }
+  }
+
+  async function deleteDownloads(chapters) {
+    const ids = chapters.filter((c) => c.downloaded).map((c) => c.id);
+    if (!ids.length) return;
+    if (!await confirmDialog("Borrar descargas", "Se borrarán las páginas descargadas de " + ids.length + (ids.length === 1 ? " capítulo." : " capítulos."), "Borrar", true)) return;
+    try {
+      await api.post("delete-downloads", { ids });
+      for (const chapter of chapters) chapter.downloaded = false;
+      selection.clear();
+      drawChapters();
+    } catch (error) { toast(error.message, true); }
+  }
+
+  function applyQueue(status) {
+    const before = new Set(queue.keys());
+    queue = new Map(status.queue.filter((item) => item.manga.id === id).map((item) => [item.chapter.id, item]));
+    for (const chapterId of before) {
+      if (!queue.has(chapterId)) {
+        const chapter = data.chapters.find((c) => c.id === chapterId);
+        if (chapter) chapter.downloaded = true;
+      }
+    }
+    refreshQueueBadge(status);
+  }
+
+  async function poll() {
+    clearTimeout(pollTimer);
+    try {
+      const status = await api.get("queue");
+      if (!alive()) return;
+      const had = queue.size;
+      applyQueue(status);
+      if (had || queue.size) drawChapters();
+      if (queue.size) pollTimer = setTimeout(poll, 1500);
+      else if (had) {
+        data = await api.get("manga", { manga: id });
+        if (alive()) drawChapters();
+      }
+    } catch { pollTimer = setTimeout(poll, 4000); }
+  }
+
+  function drawChapters() {
+    const order = { source: (c) => c.sourceOrder, number: (c) => c.number, date: (c) => c.uploadDate }[prefs.sort] || ((c) => c.sourceOrder);
+    visibleChapters = data.chapters.filter((c) =>
+      (prefs.filter === "all" || (prefs.filter === "unread" ? !c.read : c.read))
+      && (!prefs.downloaded || c.downloaded) && (!prefs.bookmarked || c.bookmarked))
+      .sort((a, b) => (order(a) - order(b)) * (prefs.desc ? -1 : 1));
+    for (const chapterId of [...selection]) if (!data.chapters.some((c) => c.id === chapterId)) selection.delete(chapterId);
+    const unread = data.chapters.filter((c) => !c.read).length;
+    if (selection.size) {
+      const chosen = data.chapters.filter((c) => selection.has(c.id));
+      fill(headNode, el("div", { class: "selection-bar" },
+        iconButton("close", "Cancelar selección", () => { selection.clear(); drawChapters(); }),
+        el("strong", { text: selection.size + (selection.size === 1 ? " seleccionado" : " seleccionados") }),
+        iconButton("checkAll", "Seleccionar todo", () => { visibleChapters.forEach((c) => selection.add(c.id)); drawChapters(); }),
+        iconButton("check", "Marcar como leído", () => markChapters(chosen, { read: true })),
+        iconButton("refresh", "Marcar como no leído", () => markChapters(chosen, { read: false, lastPageRead: 0 })),
+        iconButton("bookmark", "Alternar marcador", () => markChapters(chosen, { bookmarked: !chosen.every((c) => c.bookmarked) })),
+        iconButton("download", "Descargar", () => download(chosen)),
+        iconButton("trash", "Borrar descargas", () => deleteDownloads(chosen))));
+    } else {
+      fill(headNode, el("div", { class: "chapter-head" },
+        el("h2", { text: data.chapters.length + (data.chapters.length === 1 ? " capítulo" : " capítulos") }),
+        el("span", { class: "muted small", text: unread ? unread + " sin leer" : "Todo leído" }),
+        iconButton("filter", "Filtrar y ordenar capítulos", (event) => chapterFilterMenu(event.currentTarget))));
+    }
+    fill(listNode, ...(visibleChapters.length ? visibleChapters.map(chapterRow)
+      : [empty("(・・ )", data.chapters.length ? "Ningún capítulo coincide con el filtro." : "Esta fuente no devolvió capítulos.")]));
+    const next = pickContinue(data.chapters);
+    const started = data.chapters.some((c) => c.read || c.lastPageRead > 0);
+    fab.hidden = !next || selection.size > 0;
+    if (next) {
+      fill(fab, icon("play"), el("span", { text: (started ? "Continuar · " : "Empezar · ") + next.name }));
+      fab.onclick = () => chapterClick({}, next, -1);
+    }
+  }
+
+  fill(holder, hero(), headNode, listNode);
+  document.body.append(fab);
+  drawChapters();
+  poll();
+  const keys = (event) => {
+    if (readerOpen() || event.target.closest("input, textarea, dialog")) return;
+    if (event.key === "Escape" && selection.size) { selection.clear(); drawChapters(); }
+    if (event.key === "a" && event.ctrlKey) { event.preventDefault(); visibleChapters.forEach((c) => selection.add(c.id)); drawChapters(); }
+  };
+  document.addEventListener("keydown", keys);
+  onLeave(() => document.removeEventListener("keydown", keys));
+}
+
+/* =================================================================== */
+/* Updates                                                              */
+async function renderUpdates(page, _args, alive) {
+  const updateButton = iconButton("refresh", "Actualizar biblioteca", () => runLibraryUpdate(updateButton));
+  page.append(topbar("Novedades", updateButton));
+  const body = el("div", {}, loading());
+  page.append(body);
+  let rows;
+  try { rows = await api.get("updates"); } catch (error) { fill(body, errorBox(error, () => route())); return; }
+  if (!alive()) return;
+  if (!rows.length) {
+    fill(body, empty("(｡･ω･｡)", "No hay capítulos nuevos todavía. Actualiza la biblioteca para buscar novedades de tus títulos."));
+    return;
+  }
+  localStorage.setItem("yomu.updatesSeen", String(Math.max(...rows.map((row) => row.fetchedAt))));
+  refreshBadges();
+  const groups = groupBy(rows, (row) => dayLabel(row.fetchedAt));
+  fill(body, ...groups.map(([label, items]) => [
+    el("h2", { class: "list-section", text: label }),
+    el("div", { class: "list" }, items.map((row) => chapterListRow(row, {
+      sub: row.name,
+      action: row.downloaded ? null : iconButton("download", "Descargar", async (event) => {
+        event.stopPropagation();
+        try { await api.post("download", { ids: [row.id] }); toast("Capítulo en cola."); event.currentTarget.disabled = true; } catch (error) { toast(error.message, true); }
+      }),
+    }))),
+  ]));
+}
+
+function chapterListRow(row, { sub, action, title }) {
+  const open = async () => {
+    try {
+      const details = await api.get("manga", { manga: row.manga.id });
+      startReader(details, row.id, () => route());
+    } catch (error) { toast(error.message, true); }
+  };
+  return el("div", { class: "row" + (row.read ? " read" : ""), role: "button", tabindex: "0", onclick: open,
+    onkeydown: (event) => { if (event.key === "Enter") open(); } },
+  el("button", { class: "thumb", type: "button", style: "padding:0;border:0", title: "Abrir ficha", onclick: (event) => { event.stopPropagation(); openManga(row.manga.id, location.hash.replace(/^#\//, "")); } },
+    row.manga.cover ? el("img", { src: row.manga.cover, alt: "", loading: "lazy" }) : null),
+  el("div", {}, el("div", { class: "row-title", text: title || row.manga.title }), el("div", { class: "row-sub", text: sub })),
+  el("div", { class: "row-actions" }, action));
+}
+
+function groupBy(rows, key) {
+  const groups = new Map();
+  for (const row of rows) {
+    const label = key(row);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(row);
+  }
+  return [...groups.entries()];
+}
+
+/* =================================================================== */
+/* History                                                              */
+async function renderHistory(page, _args, alive) {
+  let query = "";
+  const body = el("div", {}, loading());
+  page.append(topbar("Historial", searchBox("Buscar en el historial", "", (value) => { query = value.trim().toLocaleLowerCase(); draw(); })), body);
+  let rows;
+  try { rows = await api.get("history"); } catch (error) { fill(body, errorBox(error, () => route())); return; }
+  if (!alive()) return;
+  function draw() {
+    const items = rows.filter((row) => !query || row.manga.title.toLocaleLowerCase().includes(query));
+    if (!items.length) {
+      fill(body, empty("(´-ω-`)", rows.length ? "Ningún título coincide." : "Aún no has leído nada. Lo que leas aparecerá aquí."));
+      return;
+    }
+    fill(body, ...groupBy(items, (row) => dayLabel(row.lastReadAt)).map(([label, group]) => [
+      el("h2", { class: "list-section", text: label }),
+      el("div", { class: "list" }, group.map((row) => {
+        const time = toDate(row.lastReadAt);
+        const pageText = row.read ? "Leído" : "Página " + (row.lastPageRead + 1);
+        return chapterListRow({ ...row, read: false }, {
+          sub: row.name + " · " + pageText + (time ? " · " + timeFormat.format(time) : ""),
+          action: iconButton("play", "Continuar", async (event) => {
+            event.stopPropagation();
+            continueReading(row.manga.id, () => route());
+          }),
+        });
+      })),
+    ]));
+  }
+  draw();
+}
+
+/* =================================================================== */
+/* Explore                                                              */
+const LANGS = { all: "Multi", es: "Español", "es-419": "Español (Latam)", en: "Inglés", pt: "Portugués", "pt-BR": "Portugués (Brasil)", fr: "Francés", it: "Italiano", ja: "Japonés", ko: "Coreano", zh: "Chino", de: "Alemán", ru: "Ruso", id: "Indonesio", vi: "Vietnamita", tr: "Turco", ar: "Árabe", th: "Tailandés", pl: "Polaco", localsourcelang: "Local" };
+const langName = (code) => LANGS[code] || code.toUpperCase();
+
+async function renderExplore(page, [tab = "fuentes"], alive) {
+  const tabs = el("div", { class: "tabs", role: "tablist" }, [["fuentes", "Fuentes"], ["extensiones", "Extensiones"], ["global", "Búsqueda global"]].map(([value, label]) =>
+    el("button", { type: "button", class: "chip", role: "tab", "aria-selected": String(tab === value), text: label, onclick: () => navigate("explorar/" + value) })));
+  const body = el("div", {}, loading());
+  page.append(topbar("Explorar"), tabs, body);
+  if (tab === "extensiones") return renderExtensions(body, alive);
+  if (tab === "global") return renderGlobal(body, alive);
+  let sources;
+  try { sources = await loadSources(true); } catch (error) { fill(body, errorBox(error, () => route())); return; }
+  if (!alive()) return;
+  const local = sources.filter((source) => source.id === "0");
+  const remote = sources.filter((source) => source.id !== "0").sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const fileInput = el("input", { type: "file", accept: ".cbz,.zip", hidden: true, onchange: () => importChapter(fileInput) });
+  // Like Mihon, only the languages the reader enabled are listed.
+  const present = [...new Set(remote.map((source) => source.lang))].sort((a, b) => langName(a).localeCompare(langName(b), "es"));
+  const langChips = el("div", { class: "chips", style: "margin:4px 0 6px" });
+  const remoteNode = el("div");
+  function drawRemote() {
+    const langs = new Set(settings.browseLangs);
+    fill(langChips, present.map((code) => el("button", { type: "button", class: "chip", "aria-pressed": String(langs.has(code)), text: langName(code), onclick: () => {
+      if (langs.has(code)) langs.delete(code); else langs.add(code);
+      saveSettings({ browseLangs: [...langs] });
+      drawRemote();
+    } })));
+    const shown = remote.filter((source) => langs.has(source.lang));
+    fill(remoteNode, shown.length ? groupBy(shown, (source) => langName(source.lang)).map(([label, group]) => [
+      el("h2", { class: "list-section", text: label }), el("div", { class: "list" }, group.map((source) => sourceRow(source))),
+    ]) : el("p", { class: "muted small", style: "padding:8px 12px", text: "Activa un idioma para ver sus fuentes." }));
+  }
+  fill(body,
+    local.length ? [el("h2", { class: "list-section", text: "Local" }), el("div", { class: "list" }, local.map((source) => sourceRow(source,
+      el("button", { class: "btn", type: "button", onclick: (event) => { event.stopPropagation(); fileInput.click(); } }, icon("import"), el("span", { text: "Importar CBZ" })))), fileInput)] : null,
+    remote.length ? [el("h2", { class: "list-section", text: "Idiomas" }), langChips, remoteNode]
+      : el("div", { class: "notice" }, "Aún no hay fuentes en línea. Instala una extensión desde la pestaña Extensiones. Cada extensión ejecuta código de terceros: instala solo las que conozcas y uses con contenidos autorizados."),
+  );
+  if (remote.length) drawRemote();
+}
+
+function sourceRow(source, action) {
+  const initial = source.name.slice(0, 1).toUpperCase();
+  return el("div", { class: "row source-row", role: "button", tabindex: "0", onclick: () => navigate("fuente/" + source.id),
+    onkeydown: (event) => { if (event.key === "Enter") navigate("fuente/" + source.id); } },
+  el("div", { class: "source-icon" }, source.icon ? el("img", { src: source.icon, alt: "", loading: "lazy", onerror: (event) => event.target.replaceWith(initial) }) : initial),
+  el("div", {}, el("div", { class: "row-title", text: source.name }), el("div", { class: "row-sub", text: source.id === "0" ? "Capítulos CBZ importados en este equipo" : langName(source.lang) + (source.latest ? " · Populares y recientes" : " · Populares") })),
+  el("div", { class: "row-actions" }, action || el("span", { class: "lang-tag", text: source.lang === "localsourcelang" ? "LOCAL" : source.lang })));
+}
+
+async function importChapter(input) {
+  const file = input.files[0];
+  input.value = "";
+  if (!file) return;
+  if (!file.size || file.size > 256 * 1024 * 1024) { toast("El archivo debe pesar entre 1 byte y 256 MB.", true); return; }
+  toast("Importando «" + file.name + "»…");
+  try {
+    const url = new URL("client/import", location.href);
+    url.searchParams.set("name", file.name);
+    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "No se pudo importar el capítulo.");
+    toast("Capítulo importado en «" + data.title + "».");
+    navigate("fuente/0/" + encodeURIComponent(data.title));
+  } catch (error) {
+    toast(error instanceof TypeError ? "Se perdió la conexión durante la importación." : error.message, true);
+  }
+}
+
+async function renderSource(page, [sourceId, initialQuery = ""], alive) {
+  const sources = await loadSources().catch(() => []);
+  const source = sources.find((item) => item.id === sourceId) || { id: sourceId, name: "Fuente", latest: false };
+  const key = sourceId + "|" + initialQuery;
+  let mode = initialQuery ? "search" : "popular";
+  let query = initialQuery;
+  let pageNumber = 0;
+  let hasNext = true;
+  let busy = false;
+  const grid = el("div", { class: "grid", dataset: { style: "comfortable", size: settings.librarySize } });
+  const sentinel = el("div", { class: "load-more" });
+  const tabs = el("div", { class: "tabs" });
+  page.append(
+    topbar(el("h1", {}, el("span", { text: source.name })),
+      iconButton("back", "Volver", () => navigate("explorar")),
+      searchBox("Buscar en " + source.name, query, null, (value) => { if (value) { mode = "search"; query = value; reset(); } })),
+    tabs, grid, sentinel);
+  page.querySelector(".topbar h1").before(page.querySelector(".topbar .icon-btn"));
+
+  function drawTabs() {
+    fill(tabs, 
+      el("button", { type: "button", class: "chip", "aria-selected": String(mode === "popular"), text: "Populares", onclick: () => { mode = "popular"; reset(); } }),
+      source.latest ? el("button", { type: "button", class: "chip", "aria-selected": String(mode === "latest"), text: "Recientes", onclick: () => { mode = "latest"; reset(); } }) : null,
+      mode === "search" ? el("button", { type: "button", class: "chip", "aria-selected": "true", text: "Búsqueda: " + query }) : null);
+  }
+  function reset() {
+    pageNumber = 0; hasNext = true; fill(grid); drawTabs(); more();
+  }
+  async function more() {
+    if (busy || !hasNext || !alive()) return;
+    busy = true;
+    fill(sentinel, el("div", { class: "spinner" }));
+    const target = pageNumber + 1;
+    try {
+      const data = mode === "search"
+        ? await api.get("search", { source: sourceId, q: query, page: target })
+        : await api.get("browse", { source: sourceId, page: target, type: mode });
+      if (!alive()) return;
+      pageNumber = target;
+      hasNext = data.hasNextPage && data.mangas.length > 0;
+      const seen = new Set([...grid.children].map((node) => node.dataset.id));
+      grid.append(...data.mangas.filter((manga) => !seen.has(String(manga.id))).map((manga, index) => {
+        const card = el("button", { type: "button", class: "card", title: manga.title, dataset: { id: String(manga.id) },
+          onclick: () => openManga(manga.id, "explorar") },
+        coverImage(manga.cover, manga.title, index < 8),
+        manga.inLibrary ? el("div", { class: "badges" }, el("span", { class: "badge-lib", text: "En biblioteca" })) : null,
+        el("span", { class: "card-title", text: manga.title }));
+        return card;
+      }));
+      fill(sentinel, hasNext ? el("span") : el("span", { class: "muted small", text: grid.children.length ? "No hay más resultados." : "La fuente no devolvió títulos." }));
+      state.sourceCache.set(key, true);
+    } catch (error) {
+      if (!alive()) return;
+      if (error.code === "search_unsupported") hasNext = false;
+      fill(sentinel, el("div", { class: "notice error" }, error.message), hasNext ? el("button", { class: "btn", type: "button", text: "Reintentar", onclick: () => more() }) : null);
+    } finally {
+      busy = false;
+    }
+    if (hasNext && alive() && sentinel.getBoundingClientRect().top < innerHeight + 400) more();
+  }
+  const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) more(); }, { root: view, rootMargin: "600px" });
+  observer.observe(sentinel);
+  onLeave(() => observer.disconnect());
+  drawTabs();
+  more();
+}
+
+async function renderExtensions(body, alive) {
+  let filter = "";
+  let langs = new Set(settings.browseLangs);
+  fill(body, loading());
+  let installed = [];
+  try { installed = await api.get("installed-extensions"); } catch { installed = []; }
+  if (!alive()) return;
+  const list = el("div");
+  const status = el("div");
+  const loadButton = el("button", { class: "btn btn-tonal", type: "button", onclick: () => loadCatalog() }, icon("refresh"), el("span", { text: state.extensions ? "Recargar catálogo" : "Cargar catálogo de Keiyoushi" }));
+  fill(body, 
+    el("div", { class: "notice" }, "Las extensiones ejecutan código de terceros y se conectan a sitios externos. Instala solo las que conozcas y úsalas con contenidos a los que tengas acceso autorizado."),
+    el("div", { style: "display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px" },
+      searchBox("Filtrar extensiones", "", (value) => { filter = value.trim().toLocaleLowerCase(); draw(); }), loadButton),
+    el("div", { class: "chips", style: "margin-bottom:8px" }, ["es", "es-419", "en", "all", "pt-BR", "ja"].map((code) => {
+      const chip = el("button", { type: "button", class: "chip", "aria-pressed": String(langs.has(code)), text: langName(code), onclick: () => {
+        if (langs.has(code)) langs.delete(code); else langs.add(code);
+        chip.setAttribute("aria-pressed", String(langs.has(code)));
+        saveSettings({ browseLangs: [...langs] });
+        draw();
+      } });
+      return chip;
+    })),
+    status, list);
+
+  async function loadCatalog() {
+    loadButton.disabled = true;
+    fill(status, el("div", { class: "notice" }, "Consultando el catálogo…"));
+    try {
+      state.extensions = await api.post("extensions", {});
+      fill(status);
+    } catch (error) {
+      fill(status, el("div", { class: "notice error" }, error.message));
+    } finally {
+      loadButton.disabled = false;
+      draw();
+    }
+  }
+
+  function extensionRow(extension) {
+    const busy = { value: false };
+    const act = async (action, button) => {
+      if (busy.value) return;
+      if (action === "uninstall" && !await confirmDialog("Desinstalar extensión", "Se quitará «" + extension.name + "». Los títulos de la biblioteca se conservan, pero no podrás leerlos en línea hasta reinstalarla.", "Desinstalar", true)) return;
+      busy.value = true;
+      button.disabled = true;
+      try {
+        const result = await api.post("extension", { package: extension.pkgName, action });
+        extension.isInstalled = result.installed;
+        if (action === "update") extension.hasUpdate = false;
+        installed = await api.get("installed-extensions").catch(() => installed);
+        state.sources = null;
+        toast(action === "install" ? extension.name + " instalada. Búscala en Fuentes." : action === "update" ? extension.name + " actualizada." : extension.name + " desinstalada.");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        busy.value = false;
+        draw();
+      }
+    };
+    const actions = extension.isInstalled
+      ? [extension.hasUpdate ? el("button", { class: "btn btn-primary", type: "button", text: "Actualizar", onclick: (event) => act("update", event.currentTarget) }) : null,
+        el("button", { class: "btn", type: "button", text: "Desinstalar", onclick: (event) => act("uninstall", event.currentTarget) })]
+      : [el("button", { class: "btn btn-tonal", type: "button", text: "Instalar", onclick: (event) => act("install", event.currentTarget) })];
+    return el("div", { class: "row source-row" },
+      el("div", { class: "source-icon", text: extension.name.slice(0, 1).toUpperCase() }),
+      el("div", {}, el("div", { class: "row-title", text: extension.name }),
+        el("div", { class: "row-sub", text: langName(extension.lang) + " · v" + (extension.versionName || "?") + (extension.isObsolete ? " · Obsoleta" : "") })),
+      el("div", { class: "row-actions" }, actions));
+  }
+
+  function draw() {
+    const match = (extension) => !filter || (extension.name + " " + extension.lang).toLocaleLowerCase().includes(filter);
+    const installedRows = installed.filter(match);
+    const installedSet = new Set(installed.map((extension) => extension.pkgName));
+    const available = (state.extensions || []).filter((extension) => !installedSet.has(extension.pkgName) && !extension.isInstalled && match(extension) && (!langs.size || langs.has(extension.lang)));
+    const shown = available.slice(0, 120);
+    fill(list, 
+      el("h2", { class: "list-section", text: "Instaladas" }),
+      installedRows.length ? el("div", { class: "list" }, installedRows.map(extensionRow)) : el("p", { class: "muted small", style: "padding:8px 12px", text: "No hay extensiones instaladas." }),
+      state.extensions ? [
+        el("h2", { class: "list-section", text: "Disponibles · " + available.length }),
+        el("div", { class: "list" }, shown.map(extensionRow)),
+        available.length > shown.length ? el("p", { class: "muted small", style: "padding:8px 12px", text: "Se muestran 120 de " + available.length + ". Escribe para filtrar." }) : null,
+      ] : el("p", { class: "muted small", style: "padding:8px 12px", text: "Carga el catálogo para ver las extensiones disponibles." }));
+  }
+  draw();
+}
+
+async function renderGlobal(body, alive) {
+  const results = el("div");
+  fill(body, 
+    el("div", { style: "margin-bottom:14px" }, searchBox("Buscar en todas las fuentes", "", null, (value) => run(value))),
+    results);
+  let sources;
+  try { sources = (await loadSources()).filter((source) => source.id !== "0" && settings.browseLangs.includes(source.lang)); } catch (error) { fill(results, errorBox(error)); return; }
+  if (!sources.length) {
+    fill(results, el("div", { class: "notice" }, "Instala una extensión para buscar en fuentes en línea."));
+    return;
+  }
+  fill(results, empty("(・ω・)", "Escribe un título y pulsa Enter para buscarlo en tus " + sources.length + (sources.length === 1 ? " fuente." : " fuentes.")));
+  let token = 0;
+  async function run(query) {
+    if (!query) return;
+    const mine = ++token;
+    const rows = sources.map((source) => {
+      const strip = el("div", { class: "strip" }, el("div", { class: "spinner" }));
+      const row = el("section", { class: "global-row" },
+        el("header", {}, el("h3", { text: source.name }), el("span", { class: "lang-tag", text: source.lang }), el("span", { class: "spacer" }),
+          el("button", { class: "btn", type: "button", text: "Ver todo", onclick: () => navigate("fuente/" + source.id + "/" + encodeURIComponent(query)) })),
+        strip);
+      return { source, strip, row };
+    });
+    fill(results, ...rows.map((item) => item.row));
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < rows.length && mine === token && alive()) {
+        const item = rows[cursor++];
+        try {
+          const data = await api.get("global", { source: item.source.id, q: query, page: 1 });
+          if (mine !== token) return;
+          fill(item.strip, ...(data.mangas.length ? data.mangas.slice(0, 20).map((manga) => el("button", { type: "button", class: "card", title: manga.title, onclick: () => openManga(manga.id, "explorar") },
+            coverImage(manga.cover, manga.title), manga.inLibrary ? el("div", { class: "badges" }, el("span", { class: "badge-lib", text: "En biblioteca" })) : null,
+            el("span", { class: "card-title", text: manga.title }))) : [el("span", { class: "muted small", text: "Sin resultados." })]));
+        } catch (error) {
+          if (mine === token) fill(item.strip, el("span", { class: "muted small", text: error.message }));
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+  }
+}
+
+/* =================================================================== */
+/* Downloads                                                            */
+async function renderDownloads(page, _args, alive) {
+  const actions = el("div", { style: "display:flex;gap:6px" });
+  const queueNode = el("div");
+  const doneNode = el("div", {}, loading());
+  page.append(topbar("Descargas", actions), queueNode, doneNode);
+  let timer = 0;
+  onLeave(() => clearTimeout(timer));
+  let lastCount = -1;
+
+  async function tick() {
+    clearTimeout(timer);
+    try {
+      const status = await api.get("queue");
+      if (!alive()) return;
+      refreshQueueBadge(status);
+      drawQueue(status);
+      if (status.queue.length !== lastCount) {
+        lastCount = status.queue.length;
+        loadDone();
+      }
+      timer = setTimeout(tick, status.queue.length ? 1500 : 5000);
+    } catch (error) {
+      fill(queueNode, el("div", { class: "notice error" }, error.message));
+      timer = setTimeout(tick, 5000);
+    }
+  }
+
+  async function act(action, ids) {
+    try { drawQueue(await api.post("queue", { action, ids })); } catch (error) { toast(error.message, true); }
+  }
+
+  function drawQueue(status) {
+    fill(actions, 
+      status.queue.length ? (status.running
+        ? el("button", { class: "btn", type: "button", onclick: () => act("stop") }, icon("pause"), el("span", { text: "Pausar" }))
+        : el("button", { class: "btn btn-primary", type: "button", onclick: () => act("start") }, icon("play"), el("span", { text: "Reanudar" }))) : null,
+      status.queue.length ? el("button", { class: "btn", type: "button", onclick: async () => {
+        if (await confirmDialog("Vaciar la cola", "Se cancelarán " + status.queue.length + " descargas pendientes. Lo ya descargado se conserva.", "Vaciar", true)) act("clear");
+      } }, icon("trash"), el("span", { text: "Vaciar cola" })) : null);
+    if (!status.queue.length) {
+      fill(queueNode);
+      return;
+    }
+    fill(queueNode, 
+      el("h2", { class: "list-section", text: "En cola · " + status.queue.length + (status.running ? "" : " · en pausa") }),
+      el("div", { class: "list" }, status.queue.map((item) => el("div", { class: "row" },
+        thumb(item.manga.cover),
+        el("div", {}, el("div", { class: "row-title", text: item.manga.title }),
+          el("div", { class: "row-sub", text: item.chapter.name + " · " + ({ QUEUED: "En espera", DOWNLOADING: Math.round(item.progress * 100) + " %", ERROR: "Error tras " + item.tries + " intentos", FINISHED: "Terminado" }[item.state] || item.state) }),
+          el("div", { class: "progress" }, el("i", { style: "width:" + Math.round(item.progress * 100) + "%" }))),
+        el("div", { class: "row-actions" }, iconButton("close", "Quitar de la cola", () => act("remove", [item.chapter.id])))))));
+  }
+
+  async function loadDone() {
+    try {
+      const rows = await api.get("downloads");
+      if (!alive()) return;
+      if (!rows.length) {
+        fill(doneNode, empty("(・∀・)", "No hay capítulos descargados. Descárgalos desde la ficha de un título para leerlos sin conexión."));
+        return;
+      }
+      fill(doneNode, el("h2", { class: "list-section", text: "Descargados · " + rows.length }),
+        ...groupBy(rows, (row) => row.manga.id).map(([, group]) => el("details", { class: "list", open: group.length <= 3 },
+          el("summary", { class: "row", style: "cursor:pointer;list-style:none" }, thumb(group[0].manga.cover),
+            el("div", {}, el("div", { class: "row-title", text: group[0].manga.title }), el("div", { class: "row-sub", text: group.length + (group.length === 1 ? " capítulo" : " capítulos") })),
+            el("div", { class: "row-actions" }, iconButton("trash", "Borrar todas las descargas de este título", async (event) => {
+              event.preventDefault();
+              if (!await confirmDialog("Borrar descargas", "Se borrarán " + group.length + " capítulos descargados de «" + group[0].manga.title + "».", "Borrar", true)) return;
+              try { await api.post("delete-downloads", { ids: group.map((row) => row.id) }); loadDone(); } catch (error) { toast(error.message, true); }
+            }))),
+          group.map((row) => chapterListRow(row, { title: row.name, sub: row.read ? "Leído" : row.lastPageRead ? "Página " + (row.lastPageRead + 1) : "Sin leer",
+            action: iconButton("trash", "Borrar descarga", async (event) => {
+              event.stopPropagation();
+              try { await api.post("delete-downloads", { ids: [row.id] }); loadDone(); } catch (error) { toast(error.message, true); }
+            }) })))));
+    } catch (error) {
+      fill(doneNode, errorBox(error, loadDone));
+    }
+  }
+  tick();
+}
+
+/* =================================================================== */
+/* More / settings                                                      */
+async function renderMore(page, _args, alive) {
+  const segmented = (key, values) => el("div", { class: "segmented" }, Object.entries(values).map(([value, label]) =>
+    el("button", { type: "button", "aria-pressed": String(String(settings[key]) === value), text: label, onclick: (event) => {
+      saveSettings({ [key]: typeof DEFAULTS[key] === "number" ? Number(value) : value });
+      for (const button of event.currentTarget.parentElement.children) button.setAttribute("aria-pressed", String(button === event.currentTarget));
+    } })));
+  const toggle = (key) => {
+    const input = el("input", { type: "checkbox", class: "switch" });
+    input.checked = Boolean(settings[key]);
+    input.addEventListener("change", () => saveSettings({ [key]: input.checked }));
+    return input;
+  };
+  const select = (key, values) => {
+    const node = el("select", { class: "input" }, Object.entries(values).map(([value, label]) => {
+      const option = new Option(label, value);
+      option.selected = settings[key] === value;
+      return option;
+    }));
+    node.addEventListener("change", () => saveSettings({ [key]: node.value }));
+    return node;
+  };
+  const setting = (title, note, control) => el("label", { class: "setting" }, el("span", {}, el("strong", { text: title }), note ? el("small", { text: note }) : null), control);
+  const categoriesNode = el("div", { class: "list" });
+
+  page.append(topbar("Más"), el("div", { class: "settings" },
+    el("section", {}, el("h2", { text: "Apariencia" }),
+      setting("Tema", null, segmented("theme", { dark: "Oscuro", light: "Claro" }))),
+    el("section", {}, el("h2", { text: "Biblioteca" }),
+      setting("Actualizar al abrir", "Busca capítulos nuevos de tus títulos al iniciar Yomu-Mihon.", toggle("updateOnStart")),
+      setting("Insignias de capítulos", "Muestra no leídos y descargados sobre las portadas.", toggle("libraryBadges")),
+      setting("Botón continuar", "Muestra un acceso para seguir leyendo sobre cada portada.", toggle("libraryContinue"))),
+    el("section", {}, el("h2", { text: "Categorías" }), categoriesNode,
+      el("div", {}, el("button", { class: "btn", type: "button", onclick: async () => {
+        const name = await promptDialog("Nueva categoría");
+        if (name) { try { await api.post("category", { action: "create", name }); drawCategories(); } catch (error) { toast(error.message, true); } }
+      } }, icon("plus"), el("span", { text: "Nueva categoría" })))),
+    el("section", {}, el("h2", { text: "Lector" }),
+      setting("Modo predeterminado", "Cada título recuerda el modo que elijas en el lector.", select("readerMode", MODES)),
+      setting("Ajuste de página", null, select("fit", FITS)),
+      setting("Doble página", "En modos paginados, muestra dos páginas verticales juntas.", toggle("doublePage")),
+      setting("Fondo", null, segmented("background", { black: "Negro", gray: "Gris", white: "Blanco" })),
+      setting("Número de página", null, toggle("pageNumber")),
+      setting("Zonas de toque", "Clic en los lados para pasar página y en el centro para el menú.", toggle("tapZones")),
+      setting("Páginas precargadas", "Más páginas hacen la lectura más fluida pero usan más memoria.", segmented("preload", { 2: "2", 4: "4", 6: "6", 8: "8" }))),
+    el("section", {}, el("h2", { text: "Atajos del lector" }),
+      el("div", { class: "shortcuts" },
+        [["← →", "Página anterior / siguiente (según dirección)"], ["Espacio", "Avanzar · Mayús+Espacio retrocede"], ["↑ ↓", "Desplazar o pasar página"],
+          ["[ ]", "Capítulo anterior / siguiente"], ["Inicio Fin", "Primera / última página"], ["F · F11", "Pantalla completa"],
+          ["M · Enter", "Mostrar u ocultar el menú"], ["B", "Marcador del capítulo"], ["D", "Doble página"], ["Ctrl + rueda · + −", "Zoom"], ["Esc", "Salir"]]
+          .map(([keys, text]) => [el("span", {}, keys.split(" ").map((key) => el("span", { class: "kbd", text: key }))), el("span", { text })]))),
+    el("section", {}, el("h2", { text: "Acerca de" }),
+      el("div", { class: "setting" }, el("span", {}, el("strong", { text: "Yomu-Mihon" }),
+        el("small", { text: "Lector de manga para Windows inspirado en Mihon, con Suwayomi como motor local. Proyecto independiente, no afiliado a Mihon, Tachiyomi ni Suwayomi." }))),
+      el("div", { class: "setting" }, el("span", {}, el("strong", { text: "Capítulo de muestra" }), el("small", { text: "Abre «La estación de lluvia» para probar el lector." })),
+        el("button", { class: "btn", type: "button", text: "Abrir", onclick: () => navigate("fuente/0/" + encodeURIComponent("La estación de lluvia")) })))));
+
+  async function drawCategories() {
+    let library;
+    try { library = await loadLibrary(true); } catch (error) { fill(categoriesNode, el("div", { class: "notice error" }, error.message)); return; }
+    if (!alive()) return;
+    const categories = library.categories.filter((category) => category.id !== 0);
+    const act = async (body) => { try { await api.post("category", body); drawCategories(); } catch (error) { toast(error.message, true); } };
+    fill(categoriesNode, ...(categories.length ? categories.map((category, index) => el("div", { class: "row", style: "min-height:52px" },
+      icon("label"),
+      el("div", {}, el("div", { class: "row-title", text: category.name }),
+        el("div", { class: "row-sub", text: library.mangas.filter((manga) => manga.categories.includes(category.id)).length + " títulos" })),
+      el("div", { class: "row-actions" },
+        iconButton("up", "Subir", () => act({ action: "move", id: category.id, position: index }), { disabled: index === 0 }),
+        iconButton("down", "Bajar", () => act({ action: "move", id: category.id, position: index + 2 }), { disabled: index === categories.length - 1 }),
+        iconButton("edit", "Renombrar", async () => { const name = await promptDialog("Renombrar categoría", category.name); if (name) act({ action: "rename", id: category.id, name }); }),
+        iconButton("trash", "Eliminar", async () => {
+          if (await confirmDialog("Eliminar categoría", "Se eliminará «" + category.name + "». Sus títulos seguirán en la biblioteca.", "Eliminar", true)) act({ action: "delete", id: category.id });
+        })))) : [el("p", { class: "muted small", style: "padding:8px 12px", text: "Sin categorías. Los títulos se muestran juntos en la biblioteca." })]));
+  }
+  drawCategories();
+}
+
+/* =================================================================== */
+/* Badges & boot                                                        */
+function refreshQueueBadge(status) {
+  const badge = document.getElementById("queue-badge");
+  const count = status.queue.length;
+  badge.hidden = !count;
+  badge.textContent = count > 99 ? "99+" : String(count);
+}
+
+async function refreshBadges() {
+  try {
+    const [rows, status] = await Promise.all([api.get("updates"), api.get("queue")]);
+    const seen = Number(localStorage.getItem("yomu.updatesSeen") || 0);
+    const fresh = rows.filter((row) => row.fetchedAt > seen && !row.read).length;
+    const badge = document.getElementById("updates-badge");
+    badge.hidden = !fresh;
+    badge.textContent = fresh > 99 ? "99+" : String(fresh);
+    refreshQueueBadge(status);
+  } catch { /* badges are optional */ }
+}
+
+async function boot() {
+  hydrateIcons();
+  applyTheme();
+  window.addEventListener("hashchange", route);
+  try {
+    const stored = await api.get("settings");
+    settings = { ...structuredClone(DEFAULTS), ...stored, libraryFilter: { ...DEFAULTS.libraryFilter, ...(stored.libraryFilter || {}) } };
+    applyTheme();
+    setEngine("ok", "Suwayomi conectado");
+  } catch (error) {
+    setEngine("error", error.message);
+  }
+  route();
+  refreshBadges();
+}
+
+boot();

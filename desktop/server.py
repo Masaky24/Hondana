@@ -27,20 +27,38 @@ APP_ROOT = Path(__file__).resolve().parent
 ASSETS = {
     "": ("index.html", "text/html; charset=utf-8"),
     "app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "reader.js": ("reader.js", "text/javascript; charset=utf-8"),
     "styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "icon.svg": ("icon.svg", "image/svg+xml"),
 }
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"}
 MAX_IMAGE = 32 * 1024 * 1024
+MAX_JSON_BODY = 64 * 1024
 KEIYOUSHI = "https://github.com/keiyoushi/extensions/raw/repo/index.pb"
 IMAGE_BLOCK = 64 * 1024
-MAX_ACTIVE_REQUESTS = 12
+MAX_ACTIVE_REQUESTS = 16
+INT_LIMIT = 2**31 - 1
+LONG_LIMIT = 2**63 - 1
+SETTINGS_KEY = "yomu.ajustes"
+META_KEYS = {"yomu.lector", "yomu.capitulos"}
 ENGINE_EXCEPTIONS = (RuntimeError, OSError, http.client.HTTPException, KeyError, TypeError)
+
+CHAPTER_FIELDS = """id name chapterNumber scanlator uploadDate fetchedAt sourceOrder pageCount
+    isRead isBookmarked isDownloaded lastPageRead lastReadAt"""
+LIBRARY_FIELDS = """id title thumbnailUrl unreadCount downloadCount inLibraryAt status author
+    sourceId source { displayName } categories { nodes { id } }
+    latestReadChapter { lastReadAt } latestFetchedChapter { fetchedAt }
+    latestUploadedChapter { uploadDate } chapters { totalCount }"""
 
 
 def motor_error(error, route):
     detail = str(error).partition("\n")[0].casefold()
-    if route == "client/search" and isinstance(error, GraphQLError) and "no search" in detail:
+    if route in ("client/search", "client/global") and isinstance(error, GraphQLError) and "no search" in detail:
         return 501, "search_unsupported", "Esta fuente no admite búsqueda por título. Abre su catálogo."
+    # "Collection is empty" is not mapped: a real chapter whose source returns no pages says the same.
+    if isinstance(error, GraphQLError) and "wrongly returned a null value" in detail:
+        # Suwayomi reports unknown manga/chapter ids this way.
+        return 404, "not_found", "Ese elemento ya no existe. Vuelve a la lista y ábrelo de nuevo."
     if isinstance(error, TimeoutError) or any(text in detail for text in ("timed out", "timeout")):
         return 504, "timeout", "La solicitud superó el tiempo de espera. Intenta de nuevo."
     if isinstance(error, (ConnectionError, http.client.RemoteDisconnected)):
@@ -74,53 +92,262 @@ def prepare_demo(directory):
     marker.touch()
 
 
+def bounded_id(value, limit=INT_LIMIT, minimum=None):
+    if isinstance(value, bool):
+        raise ValueError("Identificador inválido.")
+    if isinstance(value, int):
+        value = str(value)
+    if not isinstance(value, str) or not re.fullmatch(r"-?[0-9]{1,19}", value):
+        raise ValueError("Identificador inválido.")
+    number = int(value)
+    low = -limit - 1 if minimum is None else minimum
+    if not low <= number <= limit:
+        raise ValueError("Identificador inválido.")
+    return number
+
+
+def id_list(values, limit=2000):
+    if not isinstance(values, list) or not 1 <= len(values) <= limit:
+        raise ValueError("Selecciona entre 1 y 2000 elementos.")
+    return [bounded_id(value, minimum=1) for value in values]
+
+
+def as_int(value):
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 class ReaderApi:
     def __init__(self, port, prefix, temp_dir):
         self.engine = SuwayomiApi(port)
         self.prefix = prefix
         self.pages = OrderedDict()
+        self.icons = {}
         self.lock = Lock()
         self.temp_dir = temp_dir
 
-    def sources(self):
-        rows = self.engine.graphql("{ sources { nodes { id displayName } } }")["sources"]["nodes"]
-        return [
-            {"id": str(row["id"]), "name": "Archivos locales" if str(row["id"]) == "0" else row["displayName"]}
-            for row in rows
-        ]
+    # ----- shared helpers -------------------------------------------------
+    def cover_for(self, manga):
+        thumbnail = manga.pop("thumbnailUrl", None)
+        manga_id = manga.get("id")
+        if thumbnail and manga_id and thumbnail.startswith(f"/api/v1/manga/{manga_id}/thumbnail"):
+            manga["cover"] = f"{self.prefix}client/cover?manga={manga_id}"
+        return manga
 
-    def titles(self, source, page=1, query=None):
-        result = self.engine.graphql(
-            """mutation ($input: FetchSourceMangaInput!) {
-                fetchSourceManga(input: $input) { mangas { id title thumbnailUrl } hasNextPage }
-            }""",
-            {"input": {"source": source, "type": "POPULAR" if query is None else "SEARCH",
-                       "page": page, "query": query}},
-        )["fetchSourceManga"]
-        for manga in result["mangas"]:
-            thumbnail = manga.pop("thumbnailUrl", None)
-            manga_id = manga["id"]
-            if thumbnail == f"/api/v1/manga/{manga_id}/thumbnail":
-                manga["cover"] = f"{self.prefix}client/cover?manga={manga_id}"
+    @staticmethod
+    def chapter_row(chapter):
+        return {
+            "id": chapter["id"],
+            "name": chapter["name"],
+            "number": chapter.get("chapterNumber"),
+            "scanlator": chapter.get("scanlator") or "",
+            "uploadDate": as_int(chapter.get("uploadDate")),
+            "fetchedAt": as_int(chapter.get("fetchedAt")),
+            "sourceOrder": chapter.get("sourceOrder", 0),
+            "pageCount": chapter.get("pageCount", -1),
+            "read": chapter.get("isRead", False),
+            "bookmarked": chapter.get("isBookmarked", False),
+            "downloaded": chapter.get("isDownloaded", False),
+            "lastPageRead": chapter.get("lastPageRead", 0),
+            "lastReadAt": as_int(chapter.get("lastReadAt")),
+        }
+
+    # ----- sources and catalogs --------------------------------------------
+    def sources(self):
+        rows = self.engine.graphql(
+            "{ sources { nodes { id displayName name lang iconUrl supportsLatest } } }"
+        )["sources"]["nodes"]
+        result = []
+        with self.lock:
+            for row in rows:
+                source_id = str(row["id"])
+                icon = row.get("iconUrl") or ""
+                entry = {
+                    "id": source_id,
+                    "name": "Archivos locales" if source_id == "0" else row["displayName"],
+                    "title": "Archivos locales" if source_id == "0" else row["name"],
+                    "lang": row.get("lang") or "",
+                    "latest": bool(row.get("supportsLatest")),
+                }
+                if re.fullmatch(r"/api/v1/extension/icon/[A-Za-z0-9_.\-]{1,200}", icon):
+                    self.icons[source_id] = icon
+                    entry["icon"] = f"{self.prefix}client/icon?source={source_id}"
+                result.append(entry)
         return result
 
-    def chapters(self, manga):
-        return self.engine.graphql(
-            """mutation ($input: FetchMangaAndChaptersInput!) {
-                fetchMangaAndChapters(input: $input) { chapters { id name isDownloaded } }
+    def titles(self, source, page=1, query=None, kind="POPULAR"):
+        result = self.engine.graphql(
+            """mutation ($input: FetchSourceMangaInput!) {
+                fetchSourceManga(input: $input) { mangas { id title thumbnailUrl inLibrary } hasNextPage }
             }""",
-            {"input": {"id": manga, "fetchManga": True, "fetchChapters": True}},
-        )["fetchMangaAndChapters"]["chapters"]
+            {"input": {"source": source, "type": "SEARCH" if query is not None else kind,
+                       "page": page, "query": query}}, timeout=45,
+        )["fetchSourceManga"]
+        for manga in result["mangas"]:
+            self.cover_for(manga)
+        return result
+
+    # ----- library --------------------------------------------------------
+    def library(self):
+        data = self.engine.graphql(
+            "{ categories { nodes { id name order default } } "
+            "mangas(condition: {inLibrary: true}) { nodes { " + LIBRARY_FIELDS + " } } }",
+            timeout=30,
+        )
+        mangas = []
+        for row in data["mangas"]["nodes"]:
+            self.cover_for(row)
+            mangas.append({
+                "id": row["id"], "title": row["title"], "cover": row.get("cover"),
+                "unread": row["unreadCount"], "downloaded": row["downloadCount"],
+                "total": row["chapters"]["totalCount"],
+                "inLibraryAt": as_int(row["inLibraryAt"]), "status": row["status"],
+                "author": row.get("author") or "", "sourceId": str(row["sourceId"]),
+                "source": (row.get("source") or {}).get("displayName") or "",
+                "categories": [node["id"] for node in row["categories"]["nodes"]],
+                "lastReadAt": as_int((row.get("latestReadChapter") or {}).get("lastReadAt")),
+                "lastFetchedAt": as_int((row.get("latestFetchedChapter") or {}).get("fetchedAt")),
+                "lastUploadAt": as_int((row.get("latestUploadedChapter") or {}).get("uploadDate")),
+            })
+        categories = sorted(data["categories"]["nodes"], key=lambda row: row["order"])
+        return {"categories": categories, "mangas": mangas}
+
+    def set_in_library(self, manga, value):
+        self.engine.graphql(
+            """mutation ($input: UpdateMangaInput!) { updateManga(input: $input) { manga { id inLibrary } } }""",
+            {"input": {"id": manga, "patch": {"inLibrary": bool(value)}}},
+        )
+        return {"inLibrary": bool(value)}
+
+    def set_manga_categories(self, manga, categories):
+        patch = {"clearCategories": True}
+        if categories:
+            patch["addToCategories"] = categories
+        self.engine.graphql(
+            """mutation ($input: UpdateMangaCategoriesInput!) {
+                updateMangaCategories(input: $input) { manga { id } }
+            }""", {"input": {"id": manga, "patch": patch}},
+        )
+        return {"categories": categories}
+
+    def category(self, body):
+        action = body.get("action")
+        name = body.get("name")
+        if action in ("create", "rename"):
+            if not isinstance(name, str) or not 1 <= len(name.strip()) <= 64:
+                raise ValueError("El nombre de la categoría debe tener entre 1 y 64 caracteres.")
+            name = name.strip()
+        if action == "create":
+            self.engine.graphql(
+                """mutation ($input: CreateCategoryInput!) { createCategory(input: $input) { category { id } } }""",
+                {"input": {"name": name}},
+            )
+        elif action == "rename":
+            self.engine.graphql(
+                """mutation ($input: UpdateCategoryInput!) { updateCategory(input: $input) { category { id } } }""",
+                {"input": {"id": bounded_id(body.get("id"), minimum=1), "patch": {"name": name}}},
+            )
+        elif action == "delete":
+            self.engine.graphql(
+                """mutation ($input: DeleteCategoryInput!) { deleteCategory(input: $input) { category { id } } }""",
+                {"input": {"categoryId": bounded_id(body.get("id"), minimum=1)}},
+            )
+        elif action == "move":
+            self.engine.graphql(
+                """mutation ($input: UpdateCategoryOrderInput!) {
+                    updateCategoryOrder(input: $input) { categories { id } }
+                }""",
+                {"input": {"id": bounded_id(body.get("id"), minimum=1),
+                           "position": bounded_id(body.get("position"), 10000, minimum=1)}},
+            )
+        else:
+            raise ValueError("Acción de categoría desconocida.")
+        return self.library()["categories"]
+
+    # ----- manga details --------------------------------------------------
+    def manga(self, manga, refresh=False):
+        query = """query ($id: Int!) { manga(id: $id) {
+            id title author artist description genre status thumbnailUrl inLibrary initialized realUrl
+            sourceId source { displayName } categories { nodes { id } } meta { key value }
+            chapters { nodes { """ + CHAPTER_FIELDS + """ } } } }"""
+        data = self.engine.graphql(query, {"id": manga}, timeout=20)["manga"]
+        fetch_error = None
+        if refresh or not data["initialized"] or not data["chapters"]["nodes"]:
+            try:
+                self.engine.graphql(
+                    """mutation ($input: FetchMangaAndChaptersInput!) {
+                        fetchMangaAndChapters(input: $input) { manga { id } }
+                    }""",
+                    {"input": {"id": manga, "fetchManga": True, "fetchChapters": True}}, timeout=75,
+                )
+                data = self.engine.graphql(query, {"id": manga}, timeout=20)["manga"]
+            except GraphQLError as error:
+                if not data["chapters"]["nodes"] or refresh:
+                    raise
+                fetch_error = motor_error(error, "client/manga")[2]
+        self.cover_for(data)
+        meta = {row["key"]: row["value"] for row in data.pop("meta") if row["key"] in META_KEYS}
+        chapters = [self.chapter_row(row) for row in data.pop("chapters")["nodes"]]
+        chapters.sort(key=lambda row: row["sourceOrder"], reverse=True)
+        return {
+            "id": data["id"], "title": data["title"], "author": data.get("author") or "",
+            "artist": data.get("artist") or "", "description": data.get("description") or "",
+            "genre": data.get("genre") or [], "status": data["status"], "cover": data.get("cover"),
+            "inLibrary": data["inLibrary"], "sourceId": str(data["sourceId"]),
+            "source": (data.get("source") or {}).get("displayName") or "",
+            "categories": [node["id"] for node in data["categories"]["nodes"]],
+            "meta": meta, "chapters": chapters, "warning": fetch_error,
+        }
+
+    def set_manga_meta(self, manga, key, value):
+        if key not in META_KEYS:
+            raise ValueError("Preferencia desconocida.")
+        if not isinstance(value, str) or len(value) > 4096:
+            raise ValueError("La preferencia excede el tamaño admitido.")
+        self.engine.graphql(
+            """mutation ($input: SetMangaMetaInput!) { setMangaMeta(input: $input) { meta { key } } }""",
+            {"input": {"meta": {"mangaId": manga, "key": key, "value": value}}},
+        )
+        return {"saved": True}
+
+    # ----- chapters and progress -----------------------------------------
+    def update_chapters(self, ids, patch):
+        allowed = {}
+        for key, field in (("read", "isRead"), ("bookmarked", "isBookmarked")):
+            if key in patch:
+                allowed[field] = bool(patch[key])
+        if "lastPageRead" in patch:
+            allowed["lastPageRead"] = bounded_id(patch["lastPageRead"], 100000, minimum=0)
+        if not allowed:
+            raise ValueError("No hay cambios para aplicar.")
+        self.engine.graphql(
+            """mutation ($input: UpdateChaptersInput!) { updateChapters(input: $input) { chapters { id } } }""",
+            {"input": {"ids": ids, "patch": allowed}}, timeout=30,
+        )
+        return {"updated": len(ids)}
+
+    def progress(self, chapter, page, finished):
+        patch = {"lastPageRead": page}
+        if finished:
+            patch["isRead"] = True
+        self.engine.graphql(
+            """mutation ($input: UpdateChapterInput!) { updateChapter(input: $input) { chapter { id } } }""",
+            {"input": {"id": chapter, "patch": patch}},
+        )
+        return {"saved": True}
 
     def chapter_pages(self, chapter):
-        paths = self.engine.graphql(
+        result = self.engine.graphql(
             """mutation ($input: FetchChapterPagesInput!) {
-                fetchChapterPages(input: $input) { pages }
+                fetchChapterPages(input: $input) { pages chapter { """ + CHAPTER_FIELDS + """ mangaId } }
             }""",
             {"input": {"chapterId": chapter}}, timeout=75,
-        )["fetchChapterPages"]["pages"]
+        )["fetchChapterPages"]
+        paths = result["pages"]
         if len(paths) > 2048:
-            raise RuntimeError("El capítulo excede el límite del lector provisional.")
+            raise RuntimeError("El capítulo excede el límite del lector.")
         page_urls = []
         with self.lock:
             for path in paths:
@@ -133,8 +360,67 @@ class ReaderApi:
                 page_urls.append(f"{self.prefix}client/image?key={key}")
             while len(self.pages) > 8192:
                 self.pages.popitem(last=False)
-        return {"pages": page_urls}
+        info = self.chapter_row(result["chapter"])
+        info["mangaId"] = result["chapter"]["mangaId"]
+        return {"pages": page_urls, "chapter": info}
 
+    # ----- updates and history -------------------------------------------
+    def updates(self):
+        data = self.engine.graphql(
+            """{ chapters(filter: {inLibrary: {equalTo: true}},
+                          order: [{by: FETCHED_AT, byType: DESC}, {by: SOURCE_ORDER, byType: DESC}],
+                          first: 400) {
+                nodes { """ + CHAPTER_FIELDS + """ manga { id title thumbnailUrl inLibraryAt } } } }""",
+            timeout=30,
+        )["chapters"]["nodes"]
+        rows = []
+        for chapter in data:
+            manga = self.cover_for(dict(chapter.pop("manga")))
+            # Like Mihon, chapters fetched while adding a title are not news.
+            if as_int(chapter.get("fetchedAt")) <= as_int(manga.get("inLibraryAt")) + 2:
+                continue
+            row = self.chapter_row(chapter)
+            row["manga"] = {"id": manga["id"], "title": manga["title"], "cover": manga.get("cover")}
+            rows.append(row)
+            if len(rows) >= 250:
+                break
+        return rows
+
+    def history(self):
+        data = self.engine.graphql(
+            """{ chapters(filter: {lastReadAt: {greaterThan: "0"}},
+                          order: [{by: LAST_READ_AT, byType: DESC}], first: 400) {
+                nodes { """ + CHAPTER_FIELDS + """ manga { id title thumbnailUrl } } } }""",
+            timeout=30,
+        )["chapters"]["nodes"]
+        seen = set()
+        rows = []
+        for chapter in data:
+            manga = self.cover_for(dict(chapter.pop("manga")))
+            if manga["id"] in seen:
+                continue
+            seen.add(manga["id"])
+            row = self.chapter_row(chapter)
+            row["manga"] = {"id": manga["id"], "title": manga["title"], "cover": manga.get("cover")}
+            rows.append(row)
+            if len(rows) >= 150:
+                break
+        return rows
+
+    def update_library(self):
+        self.engine.graphql(
+            """mutation ($input: UpdateLibraryInput!) { updateLibrary(input: $input) { updateStatus { jobsInfo { isRunning } } } }""",
+            {"input": {}}, timeout=30,
+        )
+        return self.update_status()
+
+    def update_status(self):
+        info = self.engine.graphql(
+            "{ libraryUpdateStatus { jobsInfo { isRunning totalJobs finishedJobs } } }"
+        )["libraryUpdateStatus"]["jobsInfo"]
+        return {"running": info["isRunning"], "total": info["totalJobs"], "finished": info["finishedJobs"]}
+
+    # ----- extensions -----------------------------------------------------
     def extension_catalog(self):
         catalog = self.engine.graphql("{ extensionStores { nodes { indexUrl } } }")
         if not any(store["indexUrl"] == KEIYOUSHI for store in catalog["extensionStores"]["nodes"]):
@@ -146,69 +432,134 @@ class ReaderApi:
             )
         return self.engine.graphql(
             """mutation {
-                fetchExtensions(input: {}) { extensions { pkgName name lang isInstalled } }
+                fetchExtensions(input: {}) { extensions { pkgName name lang isInstalled hasUpdate isObsolete versionName } }
             }""", timeout=45,
         )["fetchExtensions"]["extensions"]
 
-    def install_extension(self, package):
-        if not re.fullmatch(r"[A-Za-z0-9_.]{3,180}", package):
+    def installed_extensions(self):
+        return self.engine.graphql(
+            """{ extensions(condition: {isInstalled: true}) {
+                nodes { pkgName name lang isInstalled hasUpdate isObsolete versionName } } }"""
+        )["extensions"]["nodes"]
+
+    def extension_action(self, package, action):
+        if not isinstance(package, str) or not re.fullmatch(r"[A-Za-z0-9_.]{3,180}", package):
             raise ValueError("Selecciona una extensión del catálogo.")
+        if action not in ("install", "uninstall", "update"):
+            raise ValueError("Acción de extensión desconocida.")
         result = self.engine.graphql(
             """query ($package: String!) {
-                extension(pkgName: $package) { pkgName storeIndexUrl isInstalled }
+                extension(pkgName: $package) { pkgName storeIndexUrl isInstalled hasUpdate }
             }""", {"package": package},
         )["extension"]
-        if not result or result["storeIndexUrl"] != KEIYOUSHI:
-            raise ValueError("La extensión seleccionada no figura en el catálogo de Keiyoushi.")
-        if result["isInstalled"]:
-            return {"installed": True}
-        result = self.engine.graphql(
+        if not result:
+            raise ValueError("La extensión no figura en el catálogo.")
+        if action == "install":
+            if result["storeIndexUrl"] != KEIYOUSHI:
+                raise ValueError("La extensión seleccionada no figura en el catálogo de Keiyoushi.")
+            if result["isInstalled"]:
+                return {"installed": True}
+        elif not result["isInstalled"]:
+            return {"installed": False}
+        response = self.engine.graphql(
             """mutation ($input: UpdateExtensionInput!) {
-                updateExtension(input: $input) { extension { isInstalled } }
-            }""", {"input": {"id": package, "patch": {"install": True}}}, timeout=50,
+                updateExtension(input: $input) { extension { isInstalled hasUpdate } }
+            }""", {"input": {"id": package, "patch": {action: True}}}, timeout=60,
         )["updateExtension"]
-        if not result or not result["extension"] or not result["extension"]["isInstalled"]:
+        extension = (response or {}).get("extension") or {}
+        if action != "uninstall" and not extension.get("isInstalled"):
             raise RuntimeError("Suwayomi no confirmó la instalación.")
-        return {"installed": True}
+        return {"installed": bool(extension.get("isInstalled"))}
 
+    # ----- downloads ------------------------------------------------------
     def downloaded(self):
         data = self.engine.graphql("""{
-            chapters(condition: {isDownloaded: true}) { nodes { id name isDownloaded manga { title } } }
-        }""")
-        return data["chapters"]["nodes"]
+            chapters(condition: {isDownloaded: true}, order: [{by: ID, byType: DESC}]) {
+                nodes { """ + CHAPTER_FIELDS + """ manga { id title thumbnailUrl } } }
+        }""", timeout=30)
+        rows = []
+        for chapter in data["chapters"]["nodes"]:
+            manga = self.cover_for(dict(chapter.pop("manga")))
+            row = self.chapter_row(chapter)
+            row["manga"] = {"id": manga["id"], "title": manga["title"], "cover": manga.get("cover")}
+            rows.append(row)
+        return rows
 
-    def download_status(self, chapter):
-        data = self.engine.graphql(
-            """query ($chapter: Int!) {
-                chapter(id: $chapter) { isDownloaded manga { sourceId } }
-                downloadStatus { queue { state progress chapter { id } } }
-            }""", {"chapter": chapter},
-        )
-        if data["chapter"]["isDownloaded"]:
-            return {"state": "FINISHED", "progress": 1}
-        if str(data["chapter"]["manga"]["sourceId"]) == "0":
-            return {"state": "LOCAL", "progress": 1}
-        item = next((row for row in data["downloadStatus"]["queue"] if row["chapter"]["id"] == chapter), None)
-        return {"state": item["state"], "progress": item["progress"]} if item else {"state": "NONE", "progress": 0}
+    def queue(self):
+        data = self.engine.graphql("""{ downloadStatus { state queue {
+            position progress state tries chapter { id name } manga { id title thumbnailUrl } } } }""")
+        rows = []
+        for item in data["downloadStatus"]["queue"]:
+            manga = self.cover_for(dict(item["manga"]))
+            rows.append({
+                "chapter": item["chapter"], "progress": item["progress"], "state": item["state"],
+                "tries": item["tries"], "position": item["position"],
+                "manga": {"id": manga["id"], "title": manga["title"], "cover": manga.get("cover")},
+            })
+        rows.sort(key=lambda row: row["position"])
+        return {"running": data["downloadStatus"]["state"] == "STARTED", "queue": rows}
 
-    def enqueue_download(self, chapter):
-        status = self.download_status(chapter)
-        if status["state"] == "ERROR":
+    def queue_action(self, action, ids=None):
+        mutations = {
+            "start": "startDownloader(input: {}) { downloadStatus { state } }",
+            "stop": "stopDownloader(input: {}) { downloadStatus { state } }",
+            "clear": "clearDownloader(input: {}) { downloadStatus { state } }",
+        }
+        if action in mutations:
+            self.engine.graphql("mutation { " + mutations[action] + " }", timeout=20)
+        elif action == "remove":
             self.engine.graphql(
-                """mutation ($input: DequeueChapterDownloadInput!) {
-                    dequeueChapterDownload(input: $input) { downloadStatus { state } }
-                }""", {"input": {"id": chapter}},
+                """mutation ($input: DequeueChapterDownloadsInput!) {
+                    dequeueChapterDownloads(input: $input) { downloadStatus { state } }
+                }""", {"input": {"ids": id_list(ids)}}, timeout=20,
             )
-        elif status["state"] != "NONE":
-            return status
-        self.engine.graphql(
-            """mutation ($input: EnqueueChapterDownloadInput!) {
-                enqueueChapterDownload(input: $input) { downloadStatus { state } }
-            }""", {"input": {"id": chapter}}, timeout=35,
-        )
-        current = self.download_status(chapter)
-        return current if current["state"] != "NONE" else {"state": "QUEUED", "progress": 0}
+        else:
+            raise ValueError("Acción de descargas desconocida.")
+        return self.queue()
 
+    def enqueue(self, ids):
+        self.engine.graphql(
+            """mutation ($input: EnqueueChapterDownloadsInput!) {
+                enqueueChapterDownloads(input: $input) { downloadStatus { state } }
+            }""", {"input": {"ids": ids}}, timeout=35,
+        )
+        return self.queue()
+
+    def delete_downloads(self, ids):
+        self.engine.graphql(
+            """mutation ($input: DeleteDownloadedChaptersInput!) {
+                deleteDownloadedChapters(input: $input) { chapters { id } }
+            }""", {"input": {"ids": ids}}, timeout=35,
+        )
+        return {"deleted": len(ids)}
+
+    # ----- settings -------------------------------------------------------
+    def settings(self):
+        rows = self.engine.graphql(
+            """query ($key: String!) { metas(condition: {key: $key}) { nodes { key value } } }""",
+            {"key": SETTINGS_KEY},
+        )["metas"]["nodes"]
+        if not rows:
+            return {}
+        try:
+            value = json.loads(rows[0]["value"])
+        except json.JSONDecodeError:
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def save_settings(self, value):
+        if not isinstance(value, dict):
+            raise ValueError("Los ajustes deben ser un objeto.")
+        text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        if len(text) > 16384:
+            raise ValueError("Los ajustes exceden el tamaño admitido.")
+        self.engine.graphql(
+            """mutation ($input: SetGlobalMetaInput!) { setGlobalMeta(input: $input) { meta { key } } }""",
+            {"input": {"meta": {"key": SETTINGS_KEY, "value": text}}},
+        )
+        return {"saved": True}
+
+    # ----- images ---------------------------------------------------------
     def image(self, key):
         with self.lock:
             path = self.pages.get(key)
@@ -219,9 +570,16 @@ class ReaderApi:
     def cover(self, manga_id):
         return self.fetch_image(f"/api/v1/manga/{manga_id}/thumbnail", 8 * 1024 * 1024)
 
+    def icon(self, source_id):
+        with self.lock:
+            path = self.icons.get(source_id)
+        if path is None:
+            raise ValueError("Ícono no disponible.")
+        return self.fetch_image(path, 1024 * 1024)
+
     @contextmanager
     def fetch_image(self, path, limit):
-        connection = http.client.HTTPConnection(HOST, self.engine.port, timeout=15)
+        connection = http.client.HTTPConnection(HOST, self.engine.port, timeout=20)
         try:
             connection.request("GET", path)
             response = connection.getresponse()
@@ -249,12 +607,6 @@ class ReaderApi:
             connection.close()
 
 
-def bounded_id(value, limit):
-    if not re.fullmatch(r"-?[0-9]{1,19}", value) or not -limit - 1 <= int(value) <= limit:
-        raise ValueError("Identificador inválido.")
-    return int(value)
-
-
 class ReaderHandler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -268,7 +620,7 @@ class ReaderHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; script-src 'self'; style-src 'self'; "
-                         "img-src 'self'; connect-src 'self'; base-uri 'none'; "
+                         "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
                          "form-action 'none'; frame-ancestors 'none'")
         self.end_headers()
 
@@ -305,6 +657,20 @@ class ReaderHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def json_body(self):
+        if self.headers.get_content_type() != "application/json":
+            raise ValueError("Formato de envío incompatible.")
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size <= MAX_JSON_BODY:
+            raise ValueError("La solicitud está vacía o es demasiado grande.")
+        try:
+            body = json.loads(self.rfile.read(size).decode("utf-8"))
+        except (UnicodeError, json.JSONDecodeError) as error:
+            raise ValueError("La solicitud no es JSON válido.") from error
+        if not isinstance(body, dict):
+            raise ValueError("La solicitud debe ser un objeto.")
+        return body
+
     def do_POST(self):
         self.connection.settimeout(30)
         expected_host = f"{HOST}:{self.server.server_port}"
@@ -331,17 +697,48 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 finally:
                     self.server.import_lock.release()
                 self.reply_json(201, {"title": title})
-            elif not self.motor_ready():
                 return
-            elif route == "client/extensions":
-                self.reply_json(200, self.server.api.extension_catalog())
-            elif route == "client/install":
-                self.reply_json(200, self.server.api.install_extension(params.get("package", [""])[0]))
+            if not self.motor_ready():
+                return
+            api = self.server.api
+            body = {} if route == "client/extensions" else self.json_body()
+            if route == "client/extensions":
+                result = api.extension_catalog()
+            elif route == "client/extension":
+                result = api.extension_action(body.get("package"), body.get("action"))
+            elif route == "client/library":
+                result = api.set_in_library(bounded_id(body.get("manga"), minimum=1), body.get("inLibrary"))
+            elif route == "client/manga-categories":
+                categories = body.get("categories")
+                if not isinstance(categories, list) or len(categories) > 500:
+                    raise ValueError("Selección de categorías inválida.")
+                result = api.set_manga_categories(bounded_id(body.get("manga"), minimum=1),
+                                                  [bounded_id(value, minimum=1) for value in categories])
+            elif route == "client/manga-meta":
+                result = api.set_manga_meta(bounded_id(body.get("manga"), minimum=1),
+                                            body.get("key"), body.get("value"))
+            elif route == "client/category":
+                result = api.category(body)
+            elif route == "client/chapters":
+                result = api.update_chapters(id_list(body.get("ids")), body)
+            elif route == "client/progress":
+                result = api.progress(bounded_id(body.get("chapter"), minimum=1),
+                                      bounded_id(body.get("page"), 100000, minimum=0),
+                                      bool(body.get("finished")))
             elif route == "client/download":
-                chapter = bounded_id(params.get("chapter", [""])[0], 2**31 - 1)
-                self.reply_json(200, self.server.api.enqueue_download(chapter))
+                result = api.enqueue(id_list(body.get("ids")))
+            elif route == "client/delete-downloads":
+                result = api.delete_downloads(id_list(body.get("ids")))
+            elif route == "client/queue":
+                result = api.queue_action(body.get("action"), body.get("ids"))
+            elif route == "client/update-library":
+                result = api.update_library()
+            elif route == "client/settings":
+                result = api.save_settings(body.get("value"))
             else:
                 self.reply_json(404, {"error": "Recurso no disponible."})
+                return
+            self.reply_json(200, result)
         except FileExistsError as error:
             self.reply_json(409, {"error": str(error)})
         except ValueError as error:
@@ -374,36 +771,51 @@ class ReaderHandler(BaseHTTPRequestHandler):
             api = self.server.api
             if not self.motor_ready():
                 return
+            one = lambda name, default="": params.get(name, [default])[0]
             if route == "client/sources":
                 result = api.sources()
-            elif route == "client/search":
-                source = str(bounded_id(params.get("source", [""])[0], 2**63 - 1))
-                query = params.get("q", [""])[0].strip()
+            elif route in ("client/search", "client/global"):
+                source = str(bounded_id(one("source"), LONG_LIMIT))
+                query = one("q").strip()
                 if not 1 <= len(query) <= 150:
                     raise ValueError("Escribe un título de 1 a 150 caracteres.")
-                result = api.titles(source, query=query)["mangas"]
+                page = bounded_id(one("page", "1"), minimum=1)
+                result = api.titles(source, page, query=query)
             elif route == "client/browse":
-                source = str(bounded_id(params.get("source", [""])[0], 2**63 - 1))
-                page = bounded_id(params.get("page", ["1"])[0], 2**31 - 1)
-                if page < 1:
-                    raise ValueError("La página del catálogo debe ser un número positivo.")
-                result = api.titles(source, page)
-            elif route == "client/chapters":
-                result = api.chapters(bounded_id(params.get("manga", [""])[0], 2**31 - 1))
+                source = str(bounded_id(one("source"), LONG_LIMIT))
+                page = bounded_id(one("page", "1"), minimum=1)
+                kind = "LATEST" if one("type") == "latest" else "POPULAR"
+                result = api.titles(source, page, kind=kind)
+            elif route == "client/library":
+                result = api.library()
+            elif route == "client/manga":
+                result = api.manga(bounded_id(one("manga"), minimum=1), one("refresh") == "1")
             elif route == "client/pages":
-                result = api.chapter_pages(bounded_id(params.get("chapter", [""])[0], 2**31 - 1))
+                result = api.chapter_pages(bounded_id(one("chapter"), minimum=1))
+            elif route == "client/updates":
+                result = api.updates()
+            elif route == "client/history":
+                result = api.history()
+            elif route == "client/update-status":
+                result = api.update_status()
             elif route == "client/downloads":
                 result = api.downloaded()
-            elif route == "client/download":
-                result = api.download_status(bounded_id(params.get("chapter", [""])[0], 2**31 - 1))
+            elif route == "client/queue":
+                result = api.queue()
+            elif route == "client/installed-extensions":
+                result = api.installed_extensions()
+            elif route == "client/settings":
+                result = api.settings()
             elif route == "client/cover":
-                manga = bounded_id(params.get("manga", [""])[0], 2**31 - 1)
-                if manga < 1:
-                    raise ValueError("Identificador de manga inválido.")
-                self.reply_image(api.cover(manga), cache="private, max-age=600")
+                manga = bounded_id(one("manga"), minimum=1)
+                self.reply_image(api.cover(manga), cache="private, max-age=3600")
+                return
+            elif route == "client/icon":
+                source = str(bounded_id(one("source"), LONG_LIMIT))
+                self.reply_image(api.icon(source), cache="private, max-age=86400")
                 return
             elif route == "client/image":
-                self.reply_image(api.image(params.get("key", [""])[0]))
+                self.reply_image(api.image(one("key")), cache="private, max-age=600")
                 return
             else:
                 self.reply_json(404, {"error": "Recurso no disponible."})
