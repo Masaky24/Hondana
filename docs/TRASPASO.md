@@ -92,7 +92,23 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
    (base `044251d`) y volver a compilar para que la versión sea trazable.
 3. HECHO: pruebas reescritas y pasando (ver «Segunda tanda»). Falta añadir pruebas de
    categorías, Novedades y actualización de la biblioteca.
-4. Revisar a ojo en la ventana real: el tema claro y la doble página solo se comprobaron con
+4. REVISADO A OJO (13/12/2026, ventana real con el perfil de desarrollo):
+   - Correcto: tema claro (Más, ficha y biblioteca); doble página con un manga real («2-3»,
+     «4-5», página menor a la derecha en der→izq); paginado vertical; vertical continuo;
+     deslizador invertido en der→izq; menú contextual y diálogo de categorías; Novedades vacía;
+     búsqueda global en 4 fuentes; lista de extensiones; aviso de biblioteca en uso al abrir
+     una segunda instancia.
+   - Corregido: los capítulos de Descargas parecían filas de título (ahora llevan sangría y
+     línea, y la portada abre la ficha); las portadas rotas mostraban el ícono roto; las
+     extensiones mostraban una letra en vez de su ícono (el puente ahora sirve
+     `client/icon?extension=<pkg>`); la lista de idiomas de Explorar ocupaba media pantalla
+     (ahora se pliega).
+   - Sin ver: Novedades con capítulos nuevos, la cola con un error real y desinstalar o
+     actualizar una extensión.
+   - Advertencia para quien pruebe: `open_application` de computer use lanza una instancia
+     nueva SIN `YOMU_DATA_DIR`, es decir sobre `work/datos-cliente`. Para traer la ventana al
+     frente usar `(New-Object -ComObject WScript.Shell).AppActivate(<pid>)`.
+   Texto original del pendiente: revisar a ojo en la ventana real: el tema claro y la doble página solo se comprobaron con
    pruebas automáticas. Faltan además el menú contextual de la biblioteca, Novedades tras
    actualizar la biblioteca, la búsqueda global y la cola con errores.
 5. Mejoras estilo Mihon que faltan: importar y crear respaldos (`restoreBackup` y `createBackup`

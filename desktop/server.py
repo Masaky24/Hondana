@@ -430,17 +430,29 @@ class ReaderApi:
                 }""",
                 {"input": {"indexUrl": KEIYOUSHI}}, timeout=30,
             )
-        return self.engine.graphql(
+        return self.with_extension_icons(self.engine.graphql(
             """mutation {
-                fetchExtensions(input: {}) { extensions { pkgName name lang isInstalled hasUpdate isObsolete versionName } }
+                fetchExtensions(input: {}) { extensions { pkgName name lang isInstalled hasUpdate isObsolete versionName iconUrl } }
             }""", timeout=45,
-        )["fetchExtensions"]["extensions"]
+        )["fetchExtensions"]["extensions"])
 
     def installed_extensions(self):
-        return self.engine.graphql(
+        return self.with_extension_icons(self.engine.graphql(
             """{ extensions(condition: {isInstalled: true}) {
-                nodes { pkgName name lang isInstalled hasUpdate isObsolete versionName } } }"""
-        )["extensions"]["nodes"]
+                nodes { pkgName name lang isInstalled hasUpdate isObsolete versionName iconUrl } } }"""
+        )["extensions"]["nodes"])
+
+    def with_extension_icons(self, rows):
+        # Same proxy as source icons: only engine-local icon paths are accepted.
+        with self.lock:
+            for row in rows:
+                icon = row.pop("iconUrl", None) or ""
+                package = row.get("pkgName") or ""
+                if (re.fullmatch(r"[A-Za-z0-9_.]{3,180}", package)
+                        and re.fullmatch(r"/api/v1/extension/icon/[A-Za-z0-9_.\-]{1,200}", icon)):
+                    self.icons["ext:" + package] = icon
+                    row["icon"] = f"{self.prefix}client/icon?extension={package}"
+        return rows
 
     def extension_action(self, package, action):
         if not isinstance(package, str) or not re.fullmatch(r"[A-Za-z0-9_.]{3,180}", package):
@@ -811,8 +823,14 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 self.reply_image(api.cover(manga), cache="private, max-age=3600")
                 return
             elif route == "client/icon":
-                source = str(bounded_id(one("source"), LONG_LIMIT))
-                self.reply_image(api.icon(source), cache="private, max-age=86400")
+                package = one("extension")
+                if package:
+                    if not re.fullmatch(r"[A-Za-z0-9_.]{3,180}", package):
+                        raise ValueError("Ícono no disponible.")
+                    key = "ext:" + package
+                else:
+                    key = str(bounded_id(one("source"), LONG_LIMIT))
+                self.reply_image(api.icon(key), cache="private, max-age=86400")
                 return
             elif route == "client/image":
                 self.reply_image(api.image(one("key")), cache="private, max-age=600")

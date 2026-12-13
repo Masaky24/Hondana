@@ -989,17 +989,18 @@ async function renderUpdates(page, _args, alive) {
   ]));
 }
 
-function chapterListRow(row, { sub, action, title }) {
+function chapterListRow(row, { sub, action, title, child = false }) {
   const open = async () => {
     try {
       const details = await api.get("manga", { manga: row.manga.id });
       startReader(details, row.id, () => route());
     } catch (error) { toast(error.message, true); }
   };
-  return el("div", { class: "row" + (row.read ? " read" : ""), role: "button", tabindex: "0", onclick: open,
+  // Child rows sit under a title group: no cover, indented.
+  return el("div", { class: "row" + (child ? " row-child" : "") + (row.read ? " read" : ""), role: "button", tabindex: "0", onclick: open,
     onkeydown: (event) => { if (event.key === "Enter") open(); } },
-  el("button", { class: "thumb", type: "button", style: "padding:0;border:0", title: "Abrir ficha", onclick: (event) => { event.stopPropagation(); openManga(row.manga.id, location.hash.replace(/^#\//, "")); } },
-    row.manga.cover ? el("img", { src: row.manga.cover, alt: "", loading: "lazy" }) : null),
+  child ? null : el("button", { class: "thumb", type: "button", style: "padding:0;border:0", title: "Abrir ficha", onclick: (event) => { event.stopPropagation(); openManga(row.manga.id, location.hash.replace(/^#\//, "")); } },
+    row.manga.cover ? el("img", { src: row.manga.cover, alt: "", loading: "lazy", onerror: (event) => event.target.remove() }) : null),
   el("div", {}, el("div", { class: "row-title", text: title || row.manga.title }), el("div", { class: "row-sub", text: sub })),
   el("div", { class: "row-actions" }, action));
 }
@@ -1069,8 +1070,12 @@ async function renderExplore(page, [tab = "fuentes"], alive) {
   const present = [...new Set(remote.map((source) => source.lang))].sort((a, b) => langName(a).localeCompare(langName(b), "es"));
   const langChips = el("div", { class: "chips", style: "margin:4px 0 6px" });
   const remoteNode = el("div");
+  const langSummary = el("summary", { class: "list-section", style: "cursor:pointer" });
+  const langBox = el("details", { class: "lang-box" }, langSummary, langChips);
   function drawRemote() {
     const langs = new Set(settings.browseLangs);
+    const active = present.filter((code) => langs.has(code)).map(langName);
+    langSummary.textContent = "Idiomas · " + (active.length ? active.join(", ") : "ninguno");
     fill(langChips, present.map((code) => el("button", { type: "button", class: "chip", "aria-pressed": String(langs.has(code)), text: langName(code), onclick: () => {
       if (langs.has(code)) langs.delete(code); else langs.add(code);
       saveSettings({ browseLangs: [...langs] });
@@ -1084,7 +1089,7 @@ async function renderExplore(page, [tab = "fuentes"], alive) {
   fill(body,
     local.length ? [el("h2", { class: "list-section", text: "Local" }), el("div", { class: "list" }, local.map((source) => sourceRow(source,
       el("button", { class: "btn", type: "button", onclick: (event) => { event.stopPropagation(); fileInput.click(); } }, icon("import"), el("span", { text: "Importar CBZ" })))), fileInput)] : null,
-    remote.length ? [el("h2", { class: "list-section", text: "Idiomas" }), langChips, remoteNode]
+    remote.length ? [langBox, remoteNode]
       : el("div", { class: "notice" }, "Aún no hay fuentes en línea. Instala una extensión desde la pestaña Extensiones. Cada extensión ejecuta código de terceros: instala solo las que conozcas y uses con contenidos autorizados."),
   );
   if (remote.length) drawRemote();
@@ -1250,7 +1255,9 @@ async function renderExtensions(body, alive) {
         el("button", { class: "btn", type: "button", text: "Desinstalar", onclick: (event) => act("uninstall", event.currentTarget) })]
       : [el("button", { class: "btn btn-tonal", type: "button", text: "Instalar", onclick: (event) => act("install", event.currentTarget) })];
     return el("div", { class: "row source-row" },
-      el("div", { class: "source-icon", text: extension.name.slice(0, 1).toUpperCase() }),
+      el("div", { class: "source-icon" }, extension.icon
+        ? el("img", { src: extension.icon, alt: "", loading: "lazy", onerror: (event) => event.target.replaceWith(extension.name.slice(0, 1).toUpperCase()) })
+        : extension.name.slice(0, 1).toUpperCase()),
       el("div", {}, el("div", { class: "row-title", text: extension.name }),
         el("div", { class: "row-sub", text: langName(extension.lang) + " · v" + (extension.versionName || "?") + (extension.isObsolete ? " · Obsoleta" : "") })),
       el("div", { class: "row-actions" }, actions));
@@ -1383,14 +1390,17 @@ async function renderDownloads(page, _args, alive) {
       }
       fill(doneNode, el("h2", { class: "list-section", text: "Descargados · " + rows.length }),
         ...groupBy(rows, (row) => row.manga.id).map(([, group]) => el("details", { class: "list", open: group.length <= 3 },
-          el("summary", { class: "row", style: "cursor:pointer;list-style:none" }, thumb(group[0].manga.cover),
-            el("div", {}, el("div", { class: "row-title", text: group[0].manga.title }), el("div", { class: "row-sub", text: group.length + (group.length === 1 ? " capítulo" : " capítulos") })),
+          el("summary", { class: "row", style: "cursor:pointer;list-style:none" },
+            el("button", { class: "thumb", type: "button", style: "padding:0;border:0", title: "Abrir ficha", onclick: (event) => {
+              event.preventDefault(); event.stopPropagation(); openManga(group[0].manga.id, "descargas");
+            } }, group[0].manga.cover ? el("img", { src: group[0].manga.cover, alt: "", loading: "lazy", onerror: (event) => event.target.remove() }) : null),
+            el("div", {}, el("div", { class: "row-title", text: group[0].manga.title }), el("div", { class: "row-sub", text: group.length + (group.length === 1 ? " capítulo" : " capítulos") + " · clic para mostrar u ocultar" })),
             el("div", { class: "row-actions" }, iconButton("trash", "Borrar todas las descargas de este título", async (event) => {
               event.preventDefault();
               if (!await confirmDialog("Borrar descargas", "Se borrarán " + group.length + " capítulos descargados de «" + group[0].manga.title + "».", "Borrar", true)) return;
               try { await api.post("delete-downloads", { ids: group.map((row) => row.id) }); loadDone(); } catch (error) { toast(error.message, true); }
             }))),
-          group.map((row) => chapterListRow(row, { title: row.name, sub: row.read ? "Leído" : row.lastPageRead ? "Página " + (row.lastPageRead + 1) : "Sin leer",
+          group.map((row) => chapterListRow(row, { child: true, title: row.name, sub: row.read ? "Leído" : row.lastPageRead ? "Página " + (row.lastPageRead + 1) : "Sin leer",
             action: iconButton("trash", "Borrar descarga", async (event) => {
               event.stopPropagation();
               try { await api.post("delete-downloads", { ids: [row.id] }); loadDone(); } catch (error) { toast(error.message, true); }

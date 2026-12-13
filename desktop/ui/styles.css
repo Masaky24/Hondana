@@ -214,6 +214,7 @@ img { display: block; }
   min-height: 72px; padding: 8px 10px; border-radius: 12px; text-align: left; border: 0; background: transparent; width: 100%;
 }
 .row:hover { background: var(--surface-2); }
+.row.row-child { grid-template-columns: minmax(0, 1fr) auto; min-height: 52px; margin-left: 66px; width: calc(100% - 66px); border-left: 2px solid var(--line); border-radius: 0 12px 12px 0; }
 .row .thumb { width: 44px; aspect-ratio: 2 / 3; border-radius: 7px; overflow: hidden; background: var(--surface-3); }
 .row .thumb img { width: 100%; height: 100%; object-fit: cover; }
 .row-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
