@@ -477,10 +477,12 @@ class ReaderSession {
   }
 
   pageChanged(record = true) {
-    if (record && root.dataset.menu === "shown" && this.settings.autoHideMenu && !this.menuBusy()) this.setMenu(false);
     let page = this.index;
     if (!PAGED.has(this.mode) && this.frames) page = this.stripPosition().page;
     this.index = page;
+    // Turning the page while reading puts the bars away, as in Mihon.
+    if (record && page !== this.lastShownPage && root.dataset.menu === "shown" && this.settings.autoHideMenu && !this.menuBusy()) this.setMenu(false);
+    this.lastShownPage = page;
     const shown = PAGED.has(this.mode) ? this.spread.map((value) => value + 1).join("-") : String(page + 1);
     byId("reader-page-now").textContent = shown;
     slider.value = String(page + 1);
