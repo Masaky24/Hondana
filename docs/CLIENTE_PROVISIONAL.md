@@ -1,38 +1,58 @@
-# Yomu-Mihon · Cliente provisional
+# Yomu-Mihon · Cliente provisional v0.2
 
-Abre `YomuMihon.exe` en la carpeta `Final`. El programa arranca Suwayomi y lo cierra al salir. Está preparado para Windows 10 x64 con WebView2.
+Abre `YomuMihon.exe` en la carpeta `Final`. El programa arranca Suwayomi y lo cierra al salir. Está preparado para Windows 10 x64 con el runtime de WebView2 del equipo. El primer arranque tarda unos segundos mientras el motor inicia; el punto junto al logo se pone verde cuando está listo.
 
-## Leer
+Solo una ventana puede usar la biblioteca a la vez. Si abres una segunda, avisa de que la biblioteca ya está en uso.
 
-- **Abrir capítulo de muestra** abre «La estación de lluvia», un capítulo original de tres páginas.
-- **Importar un capítulo** acepta CBZ y ZIP con páginas válidas. Se verifica el formato y la decodificación antes de guardar. El nombre del archivo se usa como título. El importador conserva cualquier título existente.
-- **Extensiones en línea** permite cargar el catálogo de Keiyoushi e instalar una extensión elegida. Selecciona la fuente en **Fuente**.
-- Al elegir una fuente, se abre su catálogo con carátulas y títulos. Usa **Anterior** y **Siguiente** para recorrer sus páginas. Al seleccionar una obra puedes consultar sus capítulos. El lector se abre cuando eliges un capítulo.
-- **Descargar capítulo** solicita a Suwayomi guardar las páginas para después. Cuando figure **Disponible sin conexión**, vuelve a abrirlo desde **Descargas**.
-- En **Modo**, elige **Manga** para avanzar con la flecha izquierda, **Cómic** para avanzar con la flecha derecha o **Webtoon** para leer el capítulo de forma continua. En Webtoon puedes desplazarte con la rueda, las flechas arriba y abajo o Re Pág y Av Pág.
-- Usa **−** y **+** para cambiar el zoom del 50 % al 300 %. El botón del porcentaje vuelve al 100 %. En Manga y Cómic, **Ajuste** permite llenar el ancho o mostrar la página completa. En Webtoon, las imágenes largas mantienen su ancho y se recorren de arriba abajo.
+## Secciones
 
-La instalación de extensiones, la búsqueda en fuentes remotas y la descarga necesitan Internet. Los capítulos importados y descargados se abren desde el disco. Cada extensión tiene su propia compatibilidad con Suwayomi y su fuente.
+- **Biblioteca.** Tus títulos, con categorías en pestañas, búsqueda, filtros (sin leer, descargados, empezados, completados), orden y tamaño de portada. Clic derecho sobre una portada abre el menú de acciones, y el botón de continuar abre el siguiente capítulo pendiente.
+- **Novedades.** Capítulos nuevos encontrados al actualizar la biblioteca, agrupados por fecha, con descarga directa.
+- **Historial.** Lo último que leíste, para retomarlo con un clic.
+- **Explorar.** Fuentes instaladas agrupadas por idioma (los idiomas se eligen en la lista plegable), búsqueda global en todas ellas y la pestaña de extensiones del catálogo de Keiyoushi, para instalar, actualizar o desinstalar.
+- **Descargas.** La cola en curso y los capítulos guardados, agrupados por título. La portada del grupo abre la ficha.
+- **Más.** Tema claro u oscuro, opciones de la biblioteca, categorías, lector predeterminado y **Actualizaciones y descargas**: actualización automática, omitir títulos completados, sin empezar o con capítulos sin leer, y descarga automática de lo nuevo con un límite por título.
 
-Al cerrar, el cliente deja de aceptar solicitudes, permite hasta tres segundos para cerrar las que estén en curso y pide a Suwayomi su apagado normal. Una descarga en curso puede quedar pendiente o requerir reintento al volver a abrir. El cliente no cancela la cola ni elimina capítulos completos. Si se pierde la conexión con el motor, vuelve a abrir la aplicación para recuperar la sesión.
+En la ficha de un título puedes añadirlo a la biblioteca, asignarle categorías, filtrar y ordenar capítulos, seleccionar varios (Mayús amplía la selección) y marcarlos como leídos, añadir marcadores, descargarlos o borrar sus descargas.
+
+## Lector
+
+Modos: **Paginado der. a izq.** (manga), **izq. a der.**, **Paginado vertical**, **Webtoon** y **Vertical continuo**. Cada título recuerda el modo que elijas. En los modos paginados hay doble página, con la portada sola opcional.
+
+| Tecla | Acción |
+| --- | --- |
+| Flechas, Av Pág, Re Pág, Espacio | Página siguiente o anterior (respetan la dirección de lectura) |
+| Inicio / Fin | Primera o última página |
+| `[` / `]` | Capítulo anterior o siguiente |
+| `F` o F11 | Pantalla completa |
+| `M` o Intro | Mostrar u ocultar el menú |
+| `B` | Marcador del capítulo |
+| `D` | Doble página |
+| `+` `-` `0` | Zoom y volver al 100 % |
+| Esc | Cerrar el panel, salir de pantalla completa o cerrar el lector |
+
+También se puede leer con clics: tercio izquierdo y derecho para pasar página y el centro para el menú. El progreso se guarda solo, y una página cuenta como leída cuando terminó de cargar. Al pasar la última página aparece la transición al capítulo siguiente, con aviso si faltan capítulos entre ambos.
 
 ## Datos y dependencias
 
-La entrega guarda los datos del usuario en `work/datos-cliente`. Incluye Suwayomi v2.4.2373 con Zulu OpenJDK 25.0.5.1 y Python 3.14.4. La ventana se compiló con .NET Framework y usa WebView2 SDK 1.0.4370.26 con el runtime del equipo. El código vive en `work/codigo/desktop`.
+Los datos del usuario se guardan en `work/datos-cliente`, fuera de `Final`, así que sustituir la entrega no los toca. Incluye Suwayomi v2.4.2373 con Zulu OpenJDK 25.0.5.1 y Python 3.14.4. La ventana se compiló con .NET Framework 4.8 y usa WebView2 SDK 1.0.4370.26. El código vive en `work/codigo`.
 
-## Prueba con una fuente en línea
+Instalar extensiones, buscar en fuentes remotas y descargar necesitan Internet. Los capítulos descargados se abren desde el disco. Cada extensión tiene su propia compatibilidad con Suwayomi y con su fuente.
 
-En Windows 10 x64, Suwayomi instaló Pepper&Carrot desde Keiyoushi y abrió «The Potion of Flight», de David Revoy y colaboradores (CC BY 4.0). Descargó las seis páginas y, tras reiniciar con la salida de Suwayomi bloqueada para esa prueba, las sirvió desde Descargas con los mismos SHA-256. Para repetir el recorrido, instala Pepper&Carrot, elige su fuente y pulsa **Explorar fuente**.
+Al cerrar, el cliente deja de aceptar solicitudes, espera hasta tres segundos a las que estén en curso y pide a Suwayomi un apagado normal. Una descarga en curso puede quedar pendiente y continuar al volver a abrir.
 
-El catálogo se comprobó por separado con xkcd. Esa extensión devolvió títulos y capítulos, pero su conversión de imagen requiere una API de Android ausente en esta versión del motor.
+## Fuente de prueba
 
-Licencia y créditos de Pepper&Carrot: https://www.peppercarrot.com/en/documentation/120_License_best_practices.html
+Las pruebas usan Pepper&Carrot, de David Revoy y colaboradores (CC BY 4.0), instalada desde Keiyoushi. Licencia y créditos: https://www.peppercarrot.com/en/documentation/120_License_best_practices.html
 
-## Emperor Scan y el visor web
+## Extensiones con visor web
 
-Suwayomi usa Chromium Embedded Framework (JCEF) para extensiones que necesitan una vista web al resolver páginas. Emperor Scan necesita este componente para ciertos capítulos. Al habilitarlo, Suwayomi obtiene su versión compatible de JetBrains Runtime si falta en el perfil local.
+Suwayomi usa Chromium Embedded Framework (JCEF) para extensiones que necesitan una vista web al resolver páginas. Al habilitarlo, obtiene su JetBrains Runtime compatible si falta en el perfil local.
 
 - [Soporte WebView de Suwayomi](https://github.com/Suwayomi/Suwayomi-Server/tree/v2.4.2373#webview-support-gnulinux)
 - [JetBrains Runtime del motor](https://github.com/JetBrains/JetBrainsRuntime/releases/tag/jbr-release-25.0.4b508.27)
 
-El arranque en Windows usa el lanzador Java incluido, compilado desde `desktop/YomuEngine.java`. Este permite cerrar Suwayomi y el visor web mediante el canal que mantiene abierto el cliente.
+## Limitaciones conocidas
+
+- Con una biblioteca o una lista de descargas enorme, la respuesta del motor puede superar 2 MiB y la vista falla; falta paginarla.
+- Aún no hay respaldos, migración entre fuentes ni filtros propios de cada fuente.
