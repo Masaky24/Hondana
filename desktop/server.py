@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import base64
 import os
 from pathlib import Path
 import re
@@ -21,7 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 from desktop.engine import Engine
 from desktop.backup import MAX_BACKUP, Backups
 from desktop.export_book import Exporter
-from desktop.import_book import check_image, import_chapter, import_series_chapter
+from desktop.import_book import cover_jpeg, import_chapter, import_series_chapter
 from tools.verify_suwayomi import HOST, GraphQLError, SuwayomiApi
 
 
@@ -75,6 +76,8 @@ MAX_ACTIVE_REQUESTS = 16
 INT_LIMIT = 2**31 - 1
 LONG_LIMIT = 2**63 - 1
 SETTINGS_KEY = "yomu.ajustes"
+COVER_META = "yomu.portada"
+COVER_PIECE = 4000
 META_KEYS = {"yomu.lector", "yomu.capitulos"}
 ENGINE_EXCEPTIONS = (RuntimeError, OSError, http.client.HTTPException, KeyError, TypeError)
 
@@ -194,17 +197,67 @@ class ReaderApi:
         data = stream.read(size)
         if len(data) != size:
             raise ValueError("La imagen llegó incompleta. Intenta de nuevo.")
-        check_image(data)
+        data = cover_jpeg(data)
         self.engine.graphql("query ($id: Int!) { manga(id: $id) { id } }", {"id": manga_id}, timeout=20)
+        self.write_cover_file(manga_id, data)
+        # A copy in the title's metadata travels inside .tachibk backups. The engine keeps at most
+        # 4096 characters per value, so the image goes in numbered pieces plus a count.
+        text = base64.b64encode(data).decode()
+        pieces = [text[i:i + COVER_PIECE] for i in range(0, len(text), COVER_PIECE)]
+        self.drop_cover_meta(manga_id)
+        for index, piece in enumerate(pieces):
+            self.put_meta(manga_id, f"{COVER_META}.{index}", piece)
+        self.put_meta(manga_id, COVER_META, str(len(pieces)))
+        return {"cover": self.cover_for({"id": manga_id})["cover"], "customCover": True}
+
+    def put_meta(self, manga_id, key, value):
+        self.engine.graphql(
+            """mutation ($input: SetMangaMetaInput!) { setMangaMeta(input: $input) { meta { key } } }""",
+            {"input": {"meta": {"mangaId": manga_id, "key": key, "value": value}}}, timeout=20)
+
+    def drop_cover_meta(self, manga_id):
+        metas = self.engine.graphql("query ($id: Int!) { manga(id: $id) { meta { key } } }",
+                                    {"id": manga_id}, timeout=20)["manga"]["meta"]
+        for meta in metas:
+            if meta["key"] == COVER_META or meta["key"].startswith(COVER_META + "."):
+                self.engine.graphql(
+                    """mutation ($input: DeleteMangaMetaInput!) { deleteMangaMeta(input: $input) { meta { key } } }""",
+                    {"input": {"mangaId": manga_id, "key": meta["key"]}}, timeout=20)
+
+    def write_cover_file(self, manga_id, data):
         self.covers_dir.mkdir(exist_ok=True)
         target = self.custom_cover_path(manga_id)
         partial = target.with_suffix(".part")
         partial.write_bytes(data)
         os.replace(partial, target)
-        return {"cover": self.cover_for({"id": manga_id})["cover"], "customCover": True}
+
+    def restore_covers(self):
+        """After a restore, rebuild cover files from the copies kept in title metadata."""
+        restored = 0
+        holders = [row["id"] for _offset, row in self.pages_of("mangas", "condition: {inLibrary: true}",
+                                                                  "id meta { key }")
+                   if any(meta["key"] == COVER_META for meta in row["meta"])]
+        for manga_id in holders:
+            metas = self.engine.graphql("query ($id: Int!) { manga(id: $id) { meta { key value } } }",
+                                        {"id": manga_id}, timeout=20)["manga"]["meta"]
+            values = {meta["key"]: meta["value"] for meta in metas}
+            try:
+                count = int(values.get(COVER_META, ""))
+                if not 0 < count <= 200:
+                    continue
+                data = base64.b64decode("".join(values[f"{COVER_META}.{i}"] for i in range(count)), validate=True)
+                cover_jpeg(data)
+            except (ValueError, OSError, KeyError):
+                continue
+            target = self.custom_cover_path(manga_id)
+            if not target.exists() or target.read_bytes() != data:
+                self.write_cover_file(manga_id, data)
+                restored += 1
+        return restored
 
     def reset_custom_cover(self, manga_id):
         self.custom_cover_path(manga_id).unlink(missing_ok=True)
+        self.drop_cover_meta(manga_id)
         data = self.engine.graphql("query ($id: Int!) { manga(id: $id) { id thumbnailUrl } }",
                                    {"id": manga_id}, timeout=20)["manga"]
         return {"cover": self.cover_for(data).get("cover"), "customCover": False}
@@ -1148,7 +1201,7 @@ def main():
             server.prefix = f"/{secrets.token_urlsafe(24)}/"
             server.api = ReaderApi(port, server.prefix, engine.data_dir / "tmp")
             server.exporter = Exporter(server.api.engine.graphql, server.api.fetch_image, stopping)
-            server.backups = Backups(server.api.engine, engine.data_dir)
+            server.backups = Backups(server.api.engine, engine.data_dir, after_restore=server.api.restore_covers)
             exporter_box.append(server.exporter)
             for token, path in pending_folders:
                 server.exporter.register_folder(token, path)

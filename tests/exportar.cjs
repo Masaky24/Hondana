@@ -71,7 +71,8 @@ open(sys.argv[1] + "/portada.jpg", "wb").write(img("green", "JPEG", (200, 300)))
     assert.match(reply.data.cover, /client\/cover\?manga=\d+&v=\d+/);
     const cover = await fetch(new URL(reply.data.cover, base));
     assert.equal(cover.headers.get("content-type"), "image/jpeg");
-    assert.equal(Buffer.from(await cover.arrayBuffer()).length, fs.statSync(path.join(work, "portada.jpg")).size);
+    const stored = Buffer.from(await cover.arrayBuffer());
+    assert.ok(stored.length > 100 && stored[0] === 0xff && stored[1] === 0xd8, "portada guardada como JPEG");
     assert.equal((await request(base, "manga", { manga:manga.id })).data.customCover, true);
     assert.equal((await raw("custom-cover", { manga:manga.id }, Buffer.from("no es imagen"))).status, 400);
     reply = await request(base, "cover-reset", {}, { method:"POST", json:{ manga:manga.id } });

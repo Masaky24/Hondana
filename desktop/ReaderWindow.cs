@@ -3,7 +3,10 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -19,16 +22,62 @@ internal sealed class ReaderWindow : Form
     private bool closing;
     private bool canClose;
 
+    private readonly string data;
+    private readonly bool dataFromEnvironment;
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window);
+
     [STAThread]
     private static void Main()
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new ReaderWindow());
+        string data = Environment.GetEnvironmentVariable("YOMU_DATA_DIR");
+        bool fromEnvironment = !String.IsNullOrWhiteSpace(data);
+        if (!fromEnvironment)
+            data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "work", "datos-cliente");
+        data = Path.GetFullPath(data);
+
+        // One window per data folder: a second launch brings the open one to the front instead of
+        // fighting over the same library (two engines on one database fail and skew measurements).
+        string key;
+        using (var sha = SHA256.Create())
+            key = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(data.ToUpperInvariant())), 0, 10).Replace("-", "");
+        bool created;
+        using (var owner = new Mutex(true, "Local\\YomuMihon-" + key, out created))
+        {
+            if (!created)
+            {
+                try
+                {
+                    AllowSetForegroundWindow(-1);
+                    using (var other = EventWaitHandle.OpenExisting("Local\\YomuMihon-mostrar-" + key))
+                        other.Set();
+                }
+                catch (Exception) { }
+                return;
+            }
+            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\YomuMihon-mostrar-" + key))
+                Application.Run(new ReaderWindow(data, fromEnvironment, show));
+        }
     }
 
-    private ReaderWindow()
+    private ReaderWindow(string data, bool dataFromEnvironment, EventWaitHandle show)
     {
+        this.data = data;
+        this.dataFromEnvironment = dataFromEnvironment;
+        var watcher = new Thread(() => {
+            try
+            {
+                while (show.WaitOne())
+                    BeginInvoke(new Action(BringToUser));
+            }
+            catch (Exception) { } // the window or the event is gone: the app is closing
+        }) { IsBackground = true };
+        HandleCreated += (sender, args) => watcher.Start();
         Text = "Yomu-Mihon";
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
         MinimumSize = new Size(720, 520);
@@ -41,6 +90,7 @@ internal sealed class ReaderWindow : Form
             Text = "Iniciando Suwayomi…"
         };
         Controls.Add(status);
+        RestorePlacement();
         Shown += async (sender, args) => await OpenReader();
         FormClosing += CloseReader;
     }
@@ -50,10 +100,16 @@ internal sealed class ReaderWindow : Form
         try
         {
             string root = AppDomain.CurrentDomain.BaseDirectory;
-            string data = Environment.GetEnvironmentVariable("YOMU_DATA_DIR");
-            if (String.IsNullOrWhiteSpace(data))
-                data = Path.Combine(root, "..", "work", "datos-cliente");
-            data = Path.GetFullPath(data);
+            if (!Directory.Exists(data) && !dataFromEnvironment &&
+                MessageBox.Show(this, "No se encontró la carpeta de datos:\n\n" + data +
+                    "\n\nSi moviste la carpeta del programa, tu biblioteca quedó en la ubicación anterior. " +
+                    "¿Crear una biblioteca nueva y vacía aquí?", "Yomu-Mihon",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                canClose = true;
+                Close();
+                return;
+            }
             dataDir = data;
             string python = Path.Combine(root, "python", "python.exe");
             string motor = Path.Combine(root, "runtime", "suwayomi");
@@ -222,6 +278,73 @@ internal sealed class ReaderWindow : Form
         return text.Append('"').ToString();
     }
 
+    private void BringToUser()
+    {
+        if (WindowState == FormWindowState.Minimized)
+            WindowState = fullScreen ? FormWindowState.Maximized : stateBeforeMinimize;
+        Show();
+        Activate();
+        SetForegroundWindow(Handle);
+    }
+
+    // ----- window placement (size, position, monitor), kept in the data folder ---------------
+    private FormWindowState stateBeforeMinimize = FormWindowState.Normal;
+    private Rectangle normalBounds;
+
+    private string PlacementFile { get { return Path.Combine(data, "ventana.txt"); } }
+
+    private void RestorePlacement()
+    {
+        Resize += (sender, args) => {
+            if (WindowState != FormWindowState.Minimized && !fullScreen)
+                stateBeforeMinimize = WindowState;
+            if (WindowState == FormWindowState.Normal && !fullScreen)
+                normalBounds = Bounds;
+        };
+        Move += (sender, args) => {
+            if (WindowState == FormWindowState.Normal && !fullScreen)
+                normalBounds = Bounds;
+        };
+        try
+        {
+            string[] parts = File.ReadAllText(PlacementFile).Trim().Split(' ');
+            if (parts.Length != 5)
+                return;
+            var saved = new Rectangle(int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2]), int.Parse(parts[3]));
+            if (saved.Width < MinimumSize.Width || saved.Height < MinimumSize.Height)
+                return;
+            // Only if a good part of it is on a screen that is still connected.
+            foreach (Screen screen in Screen.AllScreens)
+            {
+                Rectangle seen = Rectangle.Intersect(screen.WorkingArea, saved);
+                if (seen.Width >= 200 && seen.Height >= 150)
+                {
+                    StartPosition = FormStartPosition.Manual;
+                    Bounds = saved;
+                    normalBounds = saved;
+                    if (parts[4] == "1")
+                        WindowState = FormWindowState.Maximized;
+                    return;
+                }
+            }
+        }
+        catch (Exception) { }
+    }
+
+    private void SavePlacement()
+    {
+        try
+        {
+            Rectangle box = normalBounds.Width > 0 ? normalBounds : Bounds;
+            bool maximized = fullScreen ? stateBeforeFullScreen == FormWindowState.Maximized
+                : WindowState == FormWindowState.Maximized ||
+                  (WindowState == FormWindowState.Minimized && stateBeforeMinimize == FormWindowState.Maximized);
+            if (Directory.Exists(data))
+                File.WriteAllText(PlacementFile, box.X + " " + box.Y + " " + box.Width + " " + box.Height + " " + (maximized ? "1" : "0"));
+        }
+        catch (Exception) { }
+    }
+
     private FormWindowState stateBeforeFullScreen = FormWindowState.Normal;
     private bool fullScreen;
 
@@ -271,6 +394,7 @@ internal sealed class ReaderWindow : Form
         if (closing)
             return;
         closing = true;
+        SavePlacement();
         if (view != null)
             view.Visible = false;
         status.Text = "Cerrando Suwayomi…";

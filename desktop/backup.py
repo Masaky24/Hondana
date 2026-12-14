@@ -28,8 +28,9 @@ def check_backup(data):
 
 
 class Backups:
-    def __init__(self, engine, data_dir):
+    def __init__(self, engine, data_dir, after_restore=None):
         self.engine = engine
+        self.after_restore = after_restore
         self.folder = Path(data_dir) / "backups"
         self.pending = {}
 
@@ -148,7 +149,10 @@ class Backups:
                                    timeout=20)["categories"]["nodes"]
 
     def tidy(self, before):
-        """The engine re-imports its built-in category as a plain one named "Default"; drop it if new and empty."""
+        """The engine re-imports its built-in category as a plain one named "Default"; drop it if new and empty.
+        Then let the client rebuild what it keeps outside the engine (custom covers)."""
+        if self.after_restore is not None:
+            self.after_restore()
         for row in self.categories():
             if (not row["default"] and row["name"].strip().lower() == "default" and row["id"] not in before
                     and row["mangas"]["totalCount"] == 0):

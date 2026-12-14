@@ -20,6 +20,8 @@ from PIL import Image
 b = io.BytesIO(); Image.new("RGB", (8, 12), "gray").save(b, format="PNG")
 with zipfile.ZipFile(sys.argv[1], "w") as z:
     z.writestr("001.png", b.getvalue()); z.writestr("002.png", b.getvalue())
+c = io.BytesIO(); Image.new("RGBA", (1200, 1800), (200, 30, 60, 255)).save(c, format="PNG")
+open(sys.argv[1] + ".portada.png", "wb").write(c.getvalue())
 `, sample]);
   const server = bridge(profile);
   const base = await server.ready;
@@ -52,6 +54,10 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     const first = (await request(base, "manga", { manga:manga.id })).data.chapters.find((c) => c.name.includes("1"));
     assert.equal((await post("progress", { chapter:first.id, page:1, finished:true })).status, 200);
 
+    // A custom cover, shrunk to fit in the backup.
+    let cover = await raw("custom-cover?manga=" + manga.id, fs.readFileSync(sample + ".portada.png"));
+    assert.equal(cover.status, 200, JSON.stringify(cover.data));
+
     // Save: refused without a folder from the window, accepted with one.
     assert.equal((await post("backup", { folder:target })).status, 400);
     const token = "fedcba9876543210fedcba9876543210";
@@ -63,7 +69,8 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     const bytes = fs.readFileSync(file);
     assert.deepEqual([...bytes.subarray(0, 2)], [0x1f, 0x8b]);
 
-    // Lose the data.
+    // Lose the data, the custom cover included.
+    assert.equal((await post("cover-reset", { manga:manga.id })).status, 200);
     assert.equal((await post("library", { manga:manga.id, inLibrary:false })).status, 200);
     assert.equal((await post("chapters", { ids:[first.id], read:false, lastPageRead:0 })).status, 200);
     let library = (await request(base, "library")).data;
@@ -81,6 +88,11 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     assert.ok(library.mangas.some((m) => m.id === manga.id), "el título vuelve a la biblioteca");
     const again = (await request(base, "manga", { manga:manga.id })).data.chapters.find((c) => c.id === first.id);
     assert.equal(again.read, true, "el progreso vuelve");
+    const details = (await request(base, "manga", { manga:manga.id })).data;
+    assert.equal(details.customCover, true, "la portada propia vuelve con el respaldo");
+    const image = await fetch(new URL(details.cover, base));
+    assert.equal(image.headers.get("content-type"), "image/jpeg");
+    assert.ok((await image.arrayBuffer()).byteLength < 300000, "la portada se guarda reducida");
 
     // A safety copy was made; restoring a saved copy by name works and bad names are refused.
     const listing = (await request(base, "backups")).data;

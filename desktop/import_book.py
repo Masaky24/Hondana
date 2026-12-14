@@ -81,6 +81,20 @@ def check_image(data):
         raise ValueError("El archivo no es una imagen válida.") from error
 
 
+def cover_jpeg(data):
+    """A checked upload turned into a modest JPEG (at most 400x600) that fits in a backup."""
+    check_image(data)
+    with Image.open(BytesIO(data), formats=ALLOWED_FORMATS) as image:
+        image.seek(0)
+        picture = image.convert("RGBA")
+    picture.thumbnail((400, 600), Image.LANCZOS)
+    flat = Image.new("RGB", picture.size, (16, 17, 22))
+    flat.paste(picture, mask=picture.getchannel("A"))
+    out = BytesIO()
+    flat.save(out, format="JPEG", quality=82, optimize=True)
+    return out.getvalue()
+
+
 SERIES_CHAPTERS = 5000
 DOWNLOAD_SUFFIX = re.compile(r"_[0-9a-f]{6}$")  # Mihon adds a short hash to downloaded chapters
 
