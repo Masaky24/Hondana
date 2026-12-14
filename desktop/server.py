@@ -627,10 +627,12 @@ class ReaderApi:
         rows.sort(key=lambda row: order.get(row["id"], len(order)))
         return {"rows": rows, "more": more}
 
-    def update_library(self):
+    def update_library(self, category=None):
+        """Every title, or only one category's (as Mihon does from a category tab)."""
+        payload = {} if category is None else {"categories": [bounded_id(category, minimum=0)]}
         self.engine.graphql(
             """mutation ($input: UpdateLibraryInput!) { updateLibrary(input: $input) { updateStatus { jobsInfo { isRunning } } } }""",
-            {"input": {}}, timeout=30,
+            {"input": payload}, timeout=30,
         )
         return self.update_status()
 
@@ -749,6 +751,14 @@ class ReaderApi:
             )
         else:
             raise ValueError("Acción de descargas desconocida.")
+        return self.queue()
+
+    def queue_move(self, chapter, to):
+        self.engine.graphql(
+            """mutation ($input: ReorderChapterDownloadInput!) {
+                reorderChapterDownload(input: $input) { downloadStatus { state } }
+            }""", {"input": {"chapterId": bounded_id(chapter), "to": bounded_id(to, minimum=0)}}, timeout=20,
+        )
         return self.queue()
 
     def enqueue(self, ids):
@@ -1055,9 +1065,12 @@ class ReaderHandler(BaseHTTPRequestHandler):
             elif route == "client/delete-downloads":
                 result = api.delete_downloads(id_list(body.get("ids")))
             elif route == "client/queue":
-                result = api.queue_action(body.get("action"), body.get("ids"))
+                if body.get("action") == "move":
+                    result = api.queue_move(body.get("chapter"), body.get("to"))
+                else:
+                    result = api.queue_action(body.get("action"), body.get("ids"))
             elif route == "client/update-library":
-                result = api.update_library()
+                result = api.update_library(body.get("category"))
             elif route == "client/settings":
                 result = api.save_settings(body.get("value"))
             elif route == "client/engine-settings":

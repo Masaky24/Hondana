@@ -154,8 +154,21 @@ class ReaderSession {
     return this.chapters[index] || null;
   }
 
+  // "Delete after reading": only once the reader has moved away, so a finished chapter can
+  // still be scrolled back while open.
+  dropFinished(keep) {
+    const ids = [...(this.finishedDownloads || [])].filter((id) => id !== keep);
+    if (!ids.length) return;
+    ids.forEach((id) => this.finishedDownloads.delete(id));
+    saveChain = saveChain.then(() => this.api.post("delete-downloads", { ids })).then(() => {
+      for (const chapter of this.chapters) if (ids.includes(chapter.id)) chapter.downloaded = false;
+      this.changed = true;
+    }, () => {});
+  }
+
   async load(chapterId, startAt) {
     this.flushProgress();
+    this.dropFinished(chapterId);
     const token = Symbol("load");
     this.loading = token;
     this.pageToken = token;
@@ -538,6 +551,7 @@ class ReaderSession {
     chapter.lastPageRead = page;
     chapter.lastReadAt = Math.floor(Date.now() / 1000);
     this.changed = true;
+    if (finished && chapter.downloaded && this.settings.deleteAfterRead) (this.finishedDownloads ||= new Set()).add(chapter.id);
     saveChain = saveChain.then(() => this.api.post("progress", { chapter: chapter.id, page, finished }))
       .then(() => { chapter.savedPage = page; }, (error) => {
         if (!this.pendingProgress) this.pendingProgress = pending;
@@ -893,6 +907,7 @@ class ReaderSession {
     this.listeners.forEach((remove) => remove());
     this.stopDrag?.();
     this.teardownStrip();
+    this.dropFinished(null);
     this.cache?.clear();
     this.upcoming?.cache?.clear();
     this.upcoming = null;

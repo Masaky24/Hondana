@@ -158,9 +158,9 @@ function menu(anchor, items) {
     if (item.label && !item.action) { node.append(el("div", { class: "menu-label", text: item.label })); continue; }
     node.append(el("button", {
       type: "button", role: item.checked === undefined ? "menuitem" : "menuitemradio",
-      "aria-checked": item.checked === undefined ? null : String(Boolean(item.checked)),
+      "aria-checked": item.checked === undefined ? null : item.checked === "exclude" ? "mixed" : String(Boolean(item.checked)),
       onclick: () => { node.remove(); item.action(); },
-    }, item.icon ? icon(item.icon) : item.checked !== undefined ? icon(item.checked ? "check" : "", "") : null, el("span", { text: item.text })));
+    }, item.icon ? icon(item.icon) : item.checked !== undefined ? icon(item.checked === "exclude" ? "close" : item.checked ? "check" : "", "") : null, el("span", { text: item.text })));
   }
   document.body.append(node);
   const rect = anchor instanceof Element ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, bottom: anchor.y, top: anchor.y };
@@ -309,6 +309,7 @@ const DEFAULTS = {
   pageNumber: true,
   tapZones: true,
   autoHideMenu: true,
+  deleteAfterRead: false,
   invertTaps: false,
   animate: true,
   preload: 4,
@@ -326,7 +327,7 @@ function sanitizeSettings(stored) {
     const value = stored[key];
     if (value === undefined) continue;
     if (key === "libraryFilter") {
-      if (value && typeof value === "object") for (const flag of Object.keys(fallback)) if (typeof value[flag] === "boolean") clean.libraryFilter[flag] = value[flag];
+      if (value && typeof value === "object") for (const flag of Object.keys(fallback)) if (typeof value[flag] === "boolean" || value[flag] === "exclude") clean.libraryFilter[flag] = value[flag];
     } else if (key === "browseLangs") {
       if (Array.isArray(value)) clean.browseLangs = value.filter((code) => typeof code === "string" && /^[A-Za-z-]{1,12}$/.test(code)).slice(0, 80);
     } else if (key === "libraryCategory") {
@@ -451,7 +452,8 @@ async function renderLibrary(page, _args, alive) {
   let query = "";
   const grid = el("div", { class: "grid" });
   const tabs = el("div", { class: "tabs", role: "tablist" });
-  const updateButton = iconButton("refresh", "Actualizar biblioteca", () => runLibraryUpdate(updateButton));
+  let updateScope = null;
+  const updateButton = iconButton("refresh", "Actualizar biblioteca", () => runLibraryUpdate(updateButton, updateScope));
   page.append(
     topbar("Biblioteca",
       searchBox("Buscar en la biblioteca", "", (value) => { query = value.trim().toLocaleLowerCase(); draw(); }),
@@ -478,11 +480,15 @@ async function renderLibrary(page, _args, alive) {
     const showTabs = visible.length > 1;
     let current = settings.libraryCategory;
     if (!visible.some((category) => category.id === current)) current = visible[0]?.id ?? 0;
+    // With several tabs, the button updates the open category only, as in Mihon.
+    const open = visible.find((category) => category.id === current);
+    updateScope = visible.length > 1 && open ? { id: current, name: current === 0 ? "Predeterminada" : open.name } : null;
+    updateButton.title = updateScope ? "Actualizar «" + updateScope.name + "»" : "Actualizar biblioteca";
     const inCategory = (manga, id) => (manga.categories.length ? manga.categories : [0]).includes(id);
     const f = settings.libraryFilter;
     const matches = (manga) => (!query || manga.title.toLocaleLowerCase().includes(query) || manga.author.toLocaleLowerCase().includes(query))
-      && (!f.unread || manga.unread > 0) && (!f.downloaded || manga.downloaded > 0)
-      && (!f.started || manga.lastReadAt > 0) && (!f.completed || manga.status === "COMPLETED");
+      && tri(f.unread, manga.unread > 0) && tri(f.downloaded, manga.downloaded > 0)
+      && tri(f.started, manga.lastReadAt > 0) && tri(f.completed, manga.status === "COMPLETED");
     tabs.hidden = !showTabs;
     fill(tabs, ...visible.map((category) => {
       const count = mangas.filter((manga) => inCategory(manga, category.id) && matches(manga)).length;
@@ -567,11 +573,18 @@ async function renderLibrary(page, _args, alive) {
   onLeave(() => { renderLibrary.refresh = null; });
 }
 
+// Library filters have three states, as in Mihon: off, only these, all but these.
+function tri(state, matches) { return !state || (state === "exclude" ? !matches : matches); }
+
 function libraryOptions(anchor, redraw) {
   const f = settings.libraryFilter;
-  const toggleFilter = (key) => { saveSettings({ libraryFilter: { ...f, [key]: !f[key] } }); redraw(); };
+  const toggleFilter = (key) => {
+    const next = !f[key] ? true : f[key] === true ? "exclude" : false;
+    saveSettings({ libraryFilter: { ...f, [key]: next } });
+    redraw();
+  };
   menu(anchor, [
-    { label: "Filtrar" },
+    { label: "Filtrar (clic: incluir · excluir · quitar)" },
     { text: "Sin leer", checked: f.unread, action: () => toggleFilter("unread") },
     { text: "Descargados", checked: f.downloaded, action: () => toggleFilter("downloaded") },
     { text: "Empezados", checked: f.started, action: () => toggleFilter("started") },
@@ -603,11 +616,11 @@ function libraryDisplay(anchor, redraw) {
 }
 
 let updatePoll = 0;
-async function runLibraryUpdate(button) {
+async function runLibraryUpdate(button, scope = null) {
   try {
     if (button) button.disabled = true;
-    let status = await api.post("update-library", {});
-    toast("Actualizando la biblioteca…");
+    let status = await api.post("update-library", scope ? { category: scope.id } : {});
+    toast(scope ? "Actualizando «" + scope.name + "»…" : "Actualizando la biblioteca…");
     clearInterval(updatePoll);
     updatePoll = setInterval(async () => {
       try {
@@ -1794,6 +1807,9 @@ async function renderDownloads(page, _args, alive) {
   async function act(action, ids) {
     try { drawQueue(await api.post("queue", { action, ids })); } catch (error) { toast(error.message, true); }
   }
+  async function move(chapter, to) {
+    try { drawQueue(await api.post("queue", { action: "move", chapter, to })); } catch (error) { toast(error.message, true); }
+  }
 
   function drawQueue(status) {
     fill(actions, 
@@ -1809,12 +1825,15 @@ async function renderDownloads(page, _args, alive) {
     }
     fill(queueNode, 
       el("h2", { class: "list-section", text: "En cola · " + status.queue.length + (status.running ? "" : " · en pausa") }),
-      el("div", { class: "list" }, status.queue.map((item) => el("div", { class: "row" },
+      el("div", { class: "list" }, status.queue.map((item, index) => el("div", { class: "row" },
         thumb(item.manga.cover),
         el("div", {}, el("div", { class: "row-title", text: item.manga.title }),
           el("div", { class: "row-sub", text: item.chapter.name + " · " + ({ QUEUED: "En espera", DOWNLOADING: Math.round(item.progress * 100) + " %", ERROR: "Error tras " + item.tries + " intentos", FINISHED: "Terminado" }[item.state] || item.state) }),
           el("div", { class: "progress" }, el("i", { style: "width:" + Math.round(item.progress * 100) + "%" }))),
-        el("div", { class: "row-actions" }, iconButton("close", "Quitar de la cola", () => act("remove", [item.chapter.id])))))));
+        el("div", { class: "row-actions" },
+          iconButton("up", "Subir en la cola", () => move(item.chapter.id, index - 1), { disabled: index === 0 }),
+          iconButton("down", "Bajar en la cola", () => move(item.chapter.id, index + 1), { disabled: index === status.queue.length - 1 }),
+          iconButton("close", "Quitar de la cola", () => act("remove", [item.chapter.id])))))));
   }
 
   async function loadDone() {
@@ -1905,6 +1924,7 @@ async function renderMore(page, _args, alive) {
       setting("Omitir títulos sin empezar", "No busca novedades en títulos de los que no has leído nada.", engineToggle("excludeNotStarted")),
       setting("Omitir títulos con capítulos sin leer", "No busca novedades mientras queden capítulos pendientes.", engineToggle("excludeEntryWithUnreadChapters")),
       setting("Descargar capítulos nuevos", "Descarga automáticamente lo que encuentre la actualización.", engineToggle("autoDownloadNewChapters")),
+      setting("Borrar al terminar de leer", "Al pasar a otro capítulo o cerrar el lector, borra la descarga del que terminaste.", toggle("deleteAfterRead")),
       setting("Límite por título", "Máximo de capítulos nuevos que se descargan de una vez (0 = sin límite).",
         engineSelect("autoDownloadNewChaptersLimit", { 0: "Sin límite", 1: "1", 3: "3", 5: "5", 10: "10" })));
   })();

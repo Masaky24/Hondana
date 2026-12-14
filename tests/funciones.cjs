@@ -97,6 +97,8 @@ async function run() {
       globalUpdateInterval:Number(engineBefore.globalUpdateInterval) } }), "restaurar ajustes del motor");
 
     // Library update runs to the end without errors; updates list answers.
+    await ok(post(base, "update-library", { category: 0 }), "actualizar una categoría");
+    for (let i = 0; i < 60 && (await request(base, "update-status")).data.running; i++) await new Promise((r) => setTimeout(r, 500));
     await ok(post(base, "update-library", {}), "actualizar biblioteca");
     const until = Date.now() + 120000;
     let status;
