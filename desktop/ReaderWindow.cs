@@ -104,7 +104,11 @@ internal sealed class ReaderWindow : Form
             web.Settings.AreDefaultScriptDialogsEnabled = false;
             web.Settings.AreDevToolsEnabled = false;
             web.Settings.AreDefaultContextMenusEnabled = false;
-            web.NavigationStarting += (sender, args) => { args.Cancel = args.Uri != address; };
+            // Only the bridge page itself may load; a reload keeps its #/route fragment.
+            web.NavigationStarting += (sender, args) => {
+                int hash = args.Uri.IndexOf('#');
+                args.Cancel = (hash < 0 ? args.Uri : args.Uri.Substring(0, hash)) != address;
+            };
             web.FrameNavigationStarting += (sender, args) => { args.Cancel = true; };
             web.NewWindowRequested += (sender, args) => { args.Handled = true; };
             web.ContainsFullScreenElementChanged += (sender, args) => SetFullScreen(web.ContainsFullScreenElement);
