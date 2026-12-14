@@ -1,12 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f2b8d4"/>
-      <stop offset="1" stop-color="#a38cff"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="url(#g)"/>
-  <path d="M14 19c6-2 12-1 18 3v26c-6-4-12-5-18-3z" fill="#1d1630"/>
-  <path d="M50 19c-6-2-12-1-18 3v26c6-4 12-5 18-3z" fill="#2c2148"/>
-  <path d="M38 27l5-1.5M38 33l5-1.5M38 39l5-1.5" stroke="#f2b8d4" stroke-width="2.2" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7b61ff"/><stop offset="1" stop-color="#f2a7cf"/></linearGradient></defs>
+  <rect width="256" height="256" rx="60" fill="url(#g)"/>
+  <path d="M36 92C66 74 100 76 124 96C124 96 124 200 124 200C100 182 66 180 36 196C36 196 36 92 36 92Z" fill="#ffffff"/>
+  <path d="M220 92C190 74 156 76 132 96C132 96 132 200 132 200C156 182 190 180 220 196C220 196 220 92 220 92Z" fill="#ffffff"/>
+  <rect x="54" y="106" width="54" height="34" rx="7" fill="#d8cfff"/><rect x="54" y="147" width="24" height="31" rx="6" fill="#d8cfff"/><rect x="84" y="147" width="24" height="31" rx="6" fill="#d8cfff"/>
+  <polygon points="170,58 194,58 194,138 182,127 170,138" fill="#4b2fc9"/>
 </svg>

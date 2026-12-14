@@ -30,6 +30,7 @@ internal sealed class ReaderWindow : Form
     private ReaderWindow()
     {
         Text = "Yomu-Mihon";
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
         MinimumSize = new Size(720, 520);
         Size = new Size(1280, 860);
         StartPosition = FormStartPosition.CenterScreen;

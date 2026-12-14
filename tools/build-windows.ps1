@@ -106,14 +106,19 @@ using System.Reflection;
 [assembly: AssemblyFileVersion("0.0.2.0")]
 [assembly: AssemblyInformationalVersion("$product")]
 "@ | Set-Content -LiteralPath $metadata -Encoding Ascii
+# The icon is drawn from tools/make_icon.py at build time, so no binary lives in Git.
+$icon = Join-Path ([IO.Path]::GetDirectoryName($target)) ("icon-$([guid]::NewGuid().ToString('N')).ico")
+& (Join-Path $pythonDir 'python.exe') -I -X utf8 (Join-Path $root 'tools\make_icon.py') --ico $icon
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $icon)) { throw 'Fallo la generacion del icono.' }
 $compileArgs = @(
-    '/nologo','/target:winexe','/platform:x64','/codepage:65001',"/out:$target\YomuMihon.exe",
+    '/nologo','/target:winexe','/platform:x64','/codepage:65001',"/out:$target\YomuMihon.exe","/win32icon:$icon",
     '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',
     "/reference:$target\Microsoft.Web.WebView2.Core.dll","/reference:$target\Microsoft.Web.WebView2.WinForms.dll",
     (Join-Path $root 'desktop\ReaderWindow.cs'),$metadata
 )
 & $csc @compileArgs
 if ($LASTEXITCODE -ne 0) { throw 'Fallo la compilacion del cliente WinForms.' }
+Remove-Item -LiteralPath $icon, $metadata -ErrorAction SilentlyContinue
 
 foreach ($item in @('engine.py','import_book.py','server.py','demo','ui')) {
     Copy-Item -LiteralPath (Join-Path $root "desktop\$item") -Destination $desktop -Recurse
