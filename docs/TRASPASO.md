@@ -1,17 +1,17 @@
-# Traspaso para Codex · Yomu-Mihon v0.2.0-dev.1
+# Traspaso para Codex · Yomu v0.2.0-dev.1
 
 Fecha: 13 de diciembre de 2026. Autor: Claude (sesión cortada por límite de uso).
 Lee también las instrucciones locales del proyecto si existen (`AGENTS.md`, `CLAUDE.md`).
 
 ## Objetivo del usuario
 
-Convertir Yomu-Mihon en la versión de PC de Mihon: funcional, con el flujo de Mihon móvil
+Convertir Yomu en la versión de PC de Mihon: funcional, con el flujo de Mihon móvil
 (Biblioteca, Novedades, Historial, Explorar, Descargas, Más, ficha, lector) y atractiva para leer.
 Sin copiar marca, logo ni interfaz literal de Mihon. Interfaz en español.
 
 ## Arquitectura (no cambió)
 
-`YomuMihon.exe` (C# WinForms + WebView2) → `desktop/server.py` (puente Python local, loopback,
+`Yomu.exe` (C# WinForms + WebView2) → `desktop/server.py` (puente Python local, loopback,
 prefijo secreto, Origin comprobado) → Suwayomi 2.4.2373 (Java, GraphQL). La interfaz es HTML/JS
 sin compilación. El usuario confirmó que mantiene esta arquitectura (pensó que era C++; no lo era).
 
@@ -120,7 +120,7 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   `local/<serie>/`. Quita el sufijo de Mihon `_xxxxxx`, salta capítulos ya presentes con el mismo
   tamaño y comprueba espacio libre. Las páginas se reconocen por contenido (había WEBP con
   extensión .jpg en descargas reales de Mihon).
-- Prueba real con la carpeta del usuario de una serie larga (234 CBZ, 7,2 GB, solo lectura): 349 s (21 MB/s), un título, 234 capítulos
+- Prueba real con una carpeta de descargas de Mihon de una serie larga (234 CBZ, 7,2 GB, solo lectura): 349 s (21 MB/s), un título, 234 capítulos
   numerados del 1 al 222, abrir la ficha 2,8 s, capítulo 222 con 53 páginas en 0,3 s. Hay
   capítulos repetidos con y sin tilde («Capitulo 188» y «Capítulo 188»): Suwayomi muestra ambos.
 
@@ -178,7 +178,7 @@ Hecho en esta ronda (commits c2bd6c5 a 7818393):
 1. Respaldo de Mihon: `tests/respaldo_mihon.py` arma un .tachibk con los campos de Mihon (incluidos los
    que el motor no conoce) y lo restaura: categorías por orden, leídos, marcadores, fuente faltante.
    Falta probar un respaldo real del teléfono.
-2. Instancia única: mutex `Local\YomuMihon-<hash de la carpeta de datos>`; la segunda apertura señala
+2. Instancia única: mutex `Local\Yomu-<hash de la carpeta de datos>`; la segunda apertura señala
    un evento y la primera vuelve al frente (restaurada si estaba minimizada).
 3. Cloudflare: error `source_cloudflare` con botón «Abrir verificación». La ventana abre
    `http://127.0.0.1:<motor>/api/v1/webview#<url>` (navegador KCEF del motor, transmitido como imágenes)
@@ -209,7 +209,7 @@ Sin revisar en la ventana: botón de verificación, filtros de tres estados, fle
 
 1. HECHO: procesos y cierre verificados.
 2. HECHO (13/12/2026): Git 2.56.1 (winget, hash verificado, firma válida) en
-   `C:\Program Files\Git`. Identidad local del repositorio: «Yomu-Mihon development» con correo
+   `C:\Program Files\Git`. Identidad local del repositorio: «Yomu development» con correo
    noreply. `core.autocrlf=false` local. Commit `2f1a3af`. Candidata trazable:
    `work/candidata-v020-2f1a3af` (`0.2.0-dev.1+2f1a3afee8fc`), con unitarias, modos-lector y
    sesión larga verdes. La compilación obsoleta sin Git se movió, con permiso del usuario, a
@@ -251,8 +251,7 @@ Sin revisar en la ventana: botón de verificación, filtros de tres estados, fle
    cuando esté validada, archivar el `Final` actual en
    `extras/entrega-previa-v010-cierre` y copiar la nueva candidata a `Final`. Todavía no se ha
    tocado `Final`.
-9. Mantener al día las notas de estado y decisiones
-   (arquitectura confirmada, esquema GraphQL verificado y errores corregidos).
+9. Mantener al día las notas de estado y decisiones del proyecto.
 
 ## Datos útiles
 
@@ -262,7 +261,7 @@ Sin revisar en la ventana: botón de verificación, filtros de tres estados, fle
   `work/codigo` y `runpy` sobre `desktop.server --bundle Final\runtime\suwayomi --data <perfil>`.
   Mantén abierto el stdin: el puente se cierra cuando stdin llega a EOF. Ojo: un cambio de `#hash`
   no recarga la página, usa `location.reload()`.
-- La candidata se lanza con `YOMU_DATA_DIR=<perfil>` y `work\candidata-v020\YomuMihon.exe`.
+- La candidata se lanza con `YOMU_DATA_DIR=<perfil>` y `work\candidata-v020\Yomu.exe`.
 - Esquema GraphQL verificado: `MangaType` (inLibrary, unreadCount, downloadCount, categories,
   meta), `ChapterType` (isRead, isBookmarked, lastPageRead, lastReadAt, fetchedAt), mutaciones
   updateManga, updateChapters, updateMangaCategories, createCategory, updateCategoryOrder,

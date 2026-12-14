@@ -80,7 +80,7 @@ async function discover(port, native) {
 async function run() {
   const port = await availablePort();
   const start = performance.now();
-  const native = spawn(path.join(final, "YomuMihon.exe"), [], {
+  const native = spawn(path.join(final, "Yomu.exe"), [], {
     cwd: final, stdio:"ignore",
     env: { ...process.env, YOMU_DATA_DIR: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port },

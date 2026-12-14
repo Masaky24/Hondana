@@ -24,7 +24,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     $revision = 'sin-git'
     $changes = 'desconocido'
 }
-$product = "0.2.0-dev.1+$revision"
+$product = "0.3.0+$revision"
 if ($changes) { $product += '.dirty' }
 
 $archives = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'windows-dependencies.json') | ConvertFrom-Json
@@ -97,11 +97,11 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $classes 'Yo
     throw 'Fallo la compilacion del lanzador Java.'
 }
 
-$metadata = Join-Path ([IO.Path]::GetDirectoryName($target)) ("version-$([guid]::NewGuid().ToString('N')).cs")
+$metadata = Join-Path ([IO.Path]::GetTempPath()) ("yomu-version-$([guid]::NewGuid().ToString('N')).cs")
 @"
 using System.Reflection;
-[assembly: AssemblyTitle("Yomu-Mihon")]
-[assembly: AssemblyProduct("Yomu-Mihon")]
+[assembly: AssemblyTitle("Yomu")]
+[assembly: AssemblyProduct("Yomu")]
 [assembly: AssemblyVersion("0.0.2.0")]
 [assembly: AssemblyFileVersion("0.0.2.0")]
 [assembly: AssemblyInformationalVersion("$product")]
@@ -111,7 +111,7 @@ $icon = Join-Path ([IO.Path]::GetDirectoryName($target)) ("icon-$([guid]::NewGui
 & (Join-Path $pythonDir 'python.exe') -I -X utf8 (Join-Path $root 'tools\make_icon.py') --ico $icon
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $icon)) { throw 'Fallo la generacion del icono.' }
 $compileArgs = @(
-    '/nologo','/target:winexe','/platform:x64','/codepage:65001',"/out:$target\YomuMihon.exe","/win32icon:$icon",
+    '/nologo','/target:winexe','/platform:x64','/codepage:65001',"/out:$target\Yomu.exe","/win32icon:$icon",
     '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',
     "/reference:$target\Microsoft.Web.WebView2.Core.dll","/reference:$target\Microsoft.Web.WebView2.WinForms.dll",
     (Join-Path $root 'desktop\ReaderWindow.cs'),(Join-Path $root 'desktop\FolderPicker.cs'),$metadata

@@ -1,4 +1,4 @@
-# Compilación portable de Yomu-Mihon
+# Compilación portable de Yomu
 
 Para compilar se necesita Windows x64 con .NET Framework 4.8, Git y PowerShell 5.1 o superior. ECJ 3.40.0 se ejecuta con el Java incluido y compila el lanzador a Java 17. La aplicación usa el runtime WebView2 x64 instalado en el equipo y el SDK redistribuible 1.0.4370.26 del paquete NuGet.
 

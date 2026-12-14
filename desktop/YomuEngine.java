@@ -8,7 +8,7 @@ public final class YomuEngine {
             try {
                 System.in.read();
             } catch (IOException error) {
-                System.err.println("Se cerró la comunicación con Yomu-Mihon.");
+                System.err.println("Se cerró la comunicación con Yomu.");
             }
             System.exit(0);
         }, "yomu-engine-shutdown");

@@ -1,17 +1,17 @@
-# Yomu-Mihon — Investigación comparativa y propuesta de mejoras
+# Yomu — Investigación comparativa y propuesta de mejoras
 
 **Plataforma objetivo:** Windows 10 x64.  
 **Referencia:** repositorio público de [Mihon, rama `main`](https://github.com/mihonapp/mihon/tree/main).  
 **Motor analizado:** Suwayomi Server v2.4.2373, revisión 2373.  
 **Alcance:** investigación y recomendaciones, sin implementación.
 
-He revisado los cinco archivos solicitados, el código público disponible de Mihon, su documentación oficial y las clases GraphQL del propio `Suwayomi-Server.jar` incluido en la entrega de Yomu-Mihon.
+He revisado los cinco archivos solicitados, el código público disponible de Mihon, su documentación oficial y las clases GraphQL del propio `Suwayomi-Server.jar` incluido en la entrega de Yomu.
 
 No he modificado archivos, clonado repositorios, iniciado el servidor ni utilizado la biblioteca personal.
 
 ## 1. Conclusión general
 
-**Yomu-Mihon ya tiene una base considerablemente más completa de lo que su denominación de cliente provisional sugiere.** El principal problema actual es que varias capacidades del motor todavía no están aprovechadas por la interfaz.
+**Yomu ya tiene una base considerablemente más completa de lo que su denominación de cliente provisional sugiere.** El principal problema actual es que varias capacidades del motor todavía no están aprovechadas por la interfaz.
 
 La prioridad debería ser conseguir que resulte fiable como lector personal de uso diario, incluso con una biblioteca grande, muchos capítulos descargados y sesiones prolongadas de lectura.
 
@@ -32,7 +32,7 @@ Mis principales recomendaciones son:
 
 ## 2.1. Resumen de cobertura
 
-| Funcionalidad | Mihon | Yomu-Mihon actual | Estado |
+| Funcionalidad | Mihon | Yomu actual | Estado |
 |---|---|---|---|
 | Biblioteca por categorías | Sí | Sí | 🟢 |
 | Ordenamiento de biblioteca | Amplio | 6 criterios | 🟡 |
@@ -97,7 +97,7 @@ Su actualización inteligente considera, entre otras condiciones:
 
 Fuentes: [LibraryPreferences.kt](https://github.com/mihonapp/mihon/blob/main/domain/src/main/java/tachiyomi/domain/library/service/LibraryPreferences.kt), [LibraryUpdateWorker.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateWorker.kt) y [documentación de biblioteca](https://mihon.app/docs/faq/library).
 
-### Situación de Yomu-Mihon
+### Situación de Yomu
 
 La base ya existe.
 
@@ -142,7 +142,7 @@ El cargador de páginas administra las solicitudes conforme avanza la lectura, m
 
 Fuentes: [ReaderViewModel.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt), [HttpPageLoader.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt) y [guía oficial del lector](https://mihon.app/docs/guides/reader-settings).
 
-### Situación de Yomu-Mihon
+### Situación de Yomu
 
 Es una de las partes más avanzadas del proyecto.
 
@@ -177,7 +177,7 @@ También dispone de políticas para eliminar capítulos después de leerlos, inc
 
 Fuentes: [Downloader.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt) y [ReaderViewModel.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt).
 
-Yomu-Mihon ya proporciona:
+Yomu ya proporciona:
 
 - Descarga individual y múltiple.
 - Cola con progreso.
@@ -200,7 +200,7 @@ También trata el historial como información que puede formar parte de un respa
 
 Fuentes: [preguntas frecuentes de biblioteca](https://mihon.app/docs/faq/library), [registro de cambios](https://mihon.app/changelogs/) y [respaldos](https://mihon.app/docs/guides/backups).
 
-Yomu-Mihon ya dispone de agrupación por fecha, búsqueda en el historial, reanudación y descarga directa desde novedades.
+Yomu ya dispone de agrupación por fecha, búsqueda en el historial, reanudación y descarga directa desde novedades.
 
 Sin embargo, encontré límites internos que afectan considerablemente a ambas secciones.
 
@@ -313,7 +313,7 @@ La biblioteca está concebida como una colección persistente sobre la que se ap
 
 Fuente: [LibraryPreferences.kt](https://github.com/mihonapp/mihon/blob/main/domain/src/main/java/tachiyomi/domain/library/service/LibraryPreferences.kt).
 
-### Problema de Yomu-Mihon
+### Problema de Yomu
 
 Actualmente se solicitan colecciones completas para la biblioteca y los capítulos descargados.
 
@@ -366,7 +366,7 @@ Fuente: [Backups](https://mihon.app/docs/guides/backups).
 
 ### Qué falta
 
-Yomu-Mihon mantiene los datos fuera de la entrega, lo cual facilita actualizar el programa, pero todavía no ofrece un sistema de recuperación accesible al usuario.
+Yomu mantiene los datos fuera de la entrega, lo cual facilita actualizar el programa, pero todavía no ofrece un sistema de recuperación accesible al usuario.
 
 ### Adaptación propuesta para PC
 
@@ -1055,7 +1055,7 @@ La implementación corresponde a C# WinForms, WebView2 y la coordinación de est
 
 Dos ventanas pueden intentar modificar simultáneamente el progreso de una serie. Conviene mantener un único responsable de escritura por sesión de lectura.
 
-**Esta sería una de las principales características diferenciadoras de Yomu-Mihon para PC.**
+**Esta sería una de las principales características diferenciadoras de Yomu para PC.**
 
 ---
 
@@ -1236,7 +1236,7 @@ Lo corregiría mediante un indicador discreto de error y un mecanismo de reinten
 
 ---
 
-# 6. Qué conservaría del diseño actual de Yomu-Mihon
+# 6. Qué conservaría del diseño actual de Yomu
 
 Hay decisiones del proyecto que considero acertadas y que deberían mantenerse durante la evolución.
 
@@ -1350,7 +1350,7 @@ Estas pruebas son propuestas de aceptación. No las he ejecutado durante esta in
 
 - [Repositorio oficial](https://github.com/Suwayomi/Suwayomi-Server).
 - [Versión v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373).
-- Inspección local del manifiesto y de las clases GraphQL del JAR distribuido con Yomu-Mihon.
+- Inspección local del manifiesto y de las clases GraphQL del JAR distribuido con Yomu.
 
 ### Archivos locales revisados
 
@@ -1366,7 +1366,7 @@ Estas pruebas son propuestas de aceptación. No las he ejecutado durante esta in
 
 ## Recomendación final
 
-Si tuviera que elegir únicamente cinco mejoras para la próxima entrega de Yomu-Mihon, escogería:
+Si tuviera que elegir únicamente cinco mejoras para la próxima entrega de Yomu, escogería:
 
 1. **Paginación real de biblioteca, descargas e historial.**
 2. **Respaldos y restauración comprobados.**
@@ -1376,4 +1376,4 @@ Si tuviera que elegir únicamente cinco mejoras para la próxima entrega de Yomu
 
 Las cuatro primeras resolverían necesidades fundamentales de un lector personal. La quinta le daría una ventaja especialmente importante en Windows.
 
-La arquitectura actual tiene capacidad suficiente para desarrollarlas. El mayor trabajo pendiente está en aprovechar correctamente el motor, proteger los datos personales y construir una experiencia de lectura propia de escritorio, manteniendo la identidad independiente y la licencia MPL 2.0 de Yomu-Mihon.
+La arquitectura actual tiene capacidad suficiente para desarrollarlas. El mayor trabajo pendiente está en aprovechar correctamente el motor, proteger los datos personales y construir una experiencia de lectura propia de escritorio, manteniendo la identidad independiente y la licencia MPL 2.0 de Yomu.

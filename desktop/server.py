@@ -100,7 +100,7 @@ def motor_error(error, route):
     if isinstance(error, TimeoutError) or any(text in detail for text in ("timed out", "timeout")):
         return 504, "timeout", "La solicitud superó el tiempo de espera. Intenta de nuevo."
     if isinstance(error, (ConnectionError, http.client.RemoteDisconnected)):
-        return 503, "engine_unavailable", "Se perdió la conexión con Suwayomi. Vuelve a abrir Yomu-Mihon."
+        return 503, "engine_unavailable", "Se perdió la conexión con Suwayomi. Vuelve a abrir Yomu."
     if isinstance(error, GraphQLError) and "cloudflare bypass currently disabled" in detail:
         return 403, "source_cloudflare", ("La fuente pide una verificación de Cloudflare. Usa «Abrir verificación», "
                                           "complétala en la ventana que se abre y luego vuelve a intentar.")
@@ -948,7 +948,7 @@ class ReaderHandler(BaseHTTPRequestHandler):
     def motor_ready(self):
         if self.server.engine.process.poll() is not None:
             self.reply_json(503, {"code": "engine_unavailable",
-                                 "error": "Suwayomi se detuvo. Vuelve a abrir Yomu-Mihon."})
+                                 "error": "Suwayomi se detuvo. Vuelve a abrir Yomu."})
             return False
         return True
 

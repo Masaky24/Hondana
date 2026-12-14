@@ -51,7 +51,7 @@ class Engine:
         except OSError as error:
             self.lock.close()
             self.lock = None
-            raise RuntimeError("Yomu-Mihon ya está usando esta biblioteca.") from error
+            raise RuntimeError("Yomu ya está usando esta biblioteca.") from error
         return self
 
     def start(self, cancel=None):

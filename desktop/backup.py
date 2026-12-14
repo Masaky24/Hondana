@@ -35,7 +35,7 @@ class Backups:
         self.pending = {}
 
     # ----- create ---------------------------------------------------------
-    def save_to(self, folder, prefix="Yomu-Mihon"):
+    def save_to(self, folder, prefix="Yomu"):
         url = self.engine.graphql("mutation ($input: CreateBackupInput!) { createBackup(input: $input) { url } }",
                                   {"input": {"flags": ALL_FLAGS}}, timeout=300)["createBackup"]["url"]
         if not re.fullmatch(r"/api/graphql/files/backup/[A-Za-z0-9_-]{8,128}\.tachibk", url):

@@ -98,7 +98,7 @@ async function run() {
     const positive = await search(base, english, "Pepper");
     assert.equal(positive.status, 200);
     assert.ok(positive.data.mangas.some((manga) => /pepper/i.test(manga.title)), "La búsqueda remota devuelve títulos");
-    const empty = await search(base, english, "yomumihoninexistente739821");
+    const empty = await search(base, english, "yomuinexistente739821");
     assert.equal(empty.status, 200);
     assert.deepEqual(empty.data.mangas, []);
     evidence.metadataSearch = { source:english.name, results:positive.data.mangas.length };

@@ -47,20 +47,20 @@ internal sealed class ReaderWindow : Form
         using (var sha = SHA256.Create())
             key = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(data.ToUpperInvariant())), 0, 10).Replace("-", "");
         bool created;
-        using (var owner = new Mutex(true, "Local\\YomuMihon-" + key, out created))
+        using (var owner = new Mutex(true, "Local\\Yomu-" + key, out created))
         {
             if (!created)
             {
                 try
                 {
                     AllowSetForegroundWindow(-1);
-                    using (var other = EventWaitHandle.OpenExisting("Local\\YomuMihon-mostrar-" + key))
+                    using (var other = EventWaitHandle.OpenExisting("Local\\Yomu-mostrar-" + key))
                         other.Set();
                 }
                 catch (Exception) { }
                 return;
             }
-            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\YomuMihon-mostrar-" + key))
+            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Yomu-mostrar-" + key))
                 Application.Run(new ReaderWindow(data, fromEnvironment, show));
         }
     }
@@ -78,7 +78,7 @@ internal sealed class ReaderWindow : Form
             catch (Exception) { } // the window or the event is gone: the app is closing
         }) { IsBackground = true };
         HandleCreated += (sender, args) => watcher.Start();
-        Text = "Yomu-Mihon";
+        Text = "Yomu";
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
         MinimumSize = new Size(720, 520);
         Size = new Size(1280, 860);
@@ -103,7 +103,7 @@ internal sealed class ReaderWindow : Form
             if (!Directory.Exists(data) && !dataFromEnvironment &&
                 MessageBox.Show(this, "No se encontró la carpeta de datos:\n\n" + data +
                     "\n\nSi moviste la carpeta del programa, tu biblioteca quedó en la ubicación anterior. " +
-                    "¿Crear una biblioteca nueva y vacía aquí?", "Yomu-Mihon",
+                    "¿Crear una biblioteca nueva y vacía aquí?", "Yomu",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             {
                 canClose = true;
@@ -126,7 +126,7 @@ internal sealed class ReaderWindow : Form
             started.BeginErrorReadLine();
             Task<string> readiness = started.StandardOutput.ReadLineAsync();
             if (await Task.WhenAny(readiness, Task.Delay(90000)) != readiness)
-                throw new TimeoutException("Suwayomi no terminó de iniciar. Vuelve a abrir Yomu-Mihon.");
+                throw new TimeoutException("Suwayomi no terminó de iniciar. Vuelve a abrir Yomu.");
             string address = await readiness;
             if (closing)
                 return;
@@ -174,7 +174,7 @@ internal sealed class ReaderWindow : Form
                     return;
                 if (!args.IsSuccess)
                 {
-                    status.Text = "No se pudo abrir el lector local. Vuelve a iniciar Yomu-Mihon.";
+                    status.Text = "No se pudo abrir el lector local. Vuelve a iniciar Yomu.";
                     return;
                 }
                 view.Visible = true;
