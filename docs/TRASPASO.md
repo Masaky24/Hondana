@@ -139,6 +139,13 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   0xC0000005). Portadas propias en `<datos>/portadas/<id>.img` (`client/custom-cover`, `cover-reset`);
   la URL lleva `&v=<mtime>` para refrescar la caché.
 
+- Investigación de Mihon por Codex (Astra 6.3 bajo, solo lectura, 14/12/2026) en `docs/INVESTIGACION_MIHON.md`.
+  Comprobado aparte: historial y novedades consultan 400 capítulos y muestran 150 series / 250 capítulos
+  (`server.py`); el JAR incluye `BackupMutation` y `TrackMutation`. Orden sugerido: paginación de
+  biblioteca y descargas, respaldos y restauración, filtros de tres estados, actualización por categorías,
+  preferencias por serie, recorte de márgenes, precarga del capítulo siguiente, cola reordenable.
+  Las demás operaciones del motor que cita deben confirmarse por introspección GraphQL antes de usarlas.
+
 ## Pendientes, por orden
 
 1. HECHO: procesos y cierre verificados.
