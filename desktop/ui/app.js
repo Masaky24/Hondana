@@ -259,6 +259,7 @@ async function handle(response, sent = {}) {
     // Remember which site to open if the source asks for a Cloudflare check.
     if (data.code === "source_cloudflare") {
       if (sent.manga) error.verify = { manga: String(sent.manga) };
+      else if (sent.chapter) error.verify = { chapter: String(sent.chapter) };
       else if (sent.source) error.verify = { source: String(sent.source) };
     }
     throw error;
@@ -754,7 +755,7 @@ function startReader(details, chapterId, after) {
   openReader({
     api, manga: details, chapters: chapters.some((c) => c.id === chapterId) ? chapters : details.chapters, chapterId,
     settings: { ...settings }, mode: meta.mode,
-    toast,
+    toast, verifyButton,
     onSettings: (patch) => saveSettings(patch),
     onMode: (mode) => {
       details.meta = { ...(details.meta || {}), "yomu.lector": JSON.stringify({ mode }) };
@@ -1625,7 +1626,9 @@ async function renderSource(page, [sourceId, initialQuery = ""], alive) {
       if (!alive() || mine !== generation) return;
       if (error.code === "search_unsupported") hasNext = false;
       failed = true;
-      fill(sentinel, el("div", { class: "notice error" }, error.message), hasNext ? el("button", { class: "btn", type: "button", text: "Reintentar", onclick: () => more(true) }) : null);
+      fill(sentinel, el("div", { class: "notice error" }, error.message),
+        el("div", { class: "actions" }, verifyButton(error, () => more(true)),
+          hasNext || error.code === "source_cloudflare" ? el("button", { class: "btn", type: "button", text: "Reintentar", onclick: () => more(true) }) : null));
     } finally {
       if (mine === generation) busy = false;
     }

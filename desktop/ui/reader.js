@@ -116,8 +116,9 @@ export function closeReader(silent = false) {
 export function readerOpen() { return Boolean(session); }
 
 class ReaderSession {
-  constructor({ api, manga, chapters, chapterId, settings, mode, onClose, onSettings, onMode, toast }) {
+  constructor({ api, manga, chapters, chapterId, settings, mode, onClose, onSettings, onMode, toast, verifyButton }) {
     this.api = api;
+    this.verifyButton = verifyButton || (() => null);
     this.manga = manga;
     this.chapters = chapters.slice().sort((a, b) => a.sourceOrder - b.sourceOrder);
     this.settings = settings;
@@ -212,6 +213,7 @@ class ReaderSession {
       this.renderMessage(el("div", { class: "page-error" },
         el("strong", { text: "No se pudo abrir el capítulo" }),
         el("span", { text: error.message }),
+        this.verifyButton(error, () => this.load(chapterId, startAt)),
         el("button", { class: "btn", type: "button", text: "Reintentar", onclick: () => this.load(chapterId, startAt) })));
     }
   }

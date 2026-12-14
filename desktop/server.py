@@ -228,10 +228,14 @@ class ReaderApi:
                     """mutation ($input: DeleteMangaMetaInput!) { deleteMangaMeta(input: $input) { meta { key } } }""",
                     {"input": {"mangaId": manga_id, "key": meta["key"]}}, timeout=20)
 
-    def verify_url(self, source, manga):
+    def verify_url(self, source, manga, chapter=""):
         """The engine's own browser page (its Chromium), opened on the site that asks for a check.
         Cookies earned there stay in the engine, so the source works again afterwards."""
-        if manga:
+        if chapter:
+            row = self.engine.graphql("query ($id: Int!) { chapter(id: $id) { manga { realUrl source { homeUrl } } } }",
+                                      {"id": bounded_id(chapter)}, timeout=20)["chapter"]["manga"]
+            target = row.get("realUrl") or (row.get("source") or {}).get("homeUrl")
+        elif manga:
             row = self.engine.graphql("query ($id: Int!) { manga(id: $id) { realUrl source { homeUrl } } }",
                                       {"id": bounded_id(manga)}, timeout=20)["manga"]
             target = row.get("realUrl") or (row.get("source") or {}).get("homeUrl")
@@ -1119,7 +1123,7 @@ class ReaderHandler(BaseHTTPRequestHandler):
             elif route == "client/backups":
                 result = self.server.backups.listing()
             elif route == "client/verify":
-                result = api.verify_url(one("source"), one("manga"))
+                result = api.verify_url(one("source"), one("manga"), one("chapter"))
             elif route == "client/backup-status":
                 result = self.server.backups.status(one("id"))
             elif route in ("client/search", "client/global"):
