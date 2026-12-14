@@ -120,7 +120,7 @@ $compileArgs = @(
 if ($LASTEXITCODE -ne 0) { throw 'Fallo la compilacion del cliente WinForms.' }
 Remove-Item -LiteralPath $icon, $metadata -ErrorAction SilentlyContinue
 
-foreach ($item in @('engine.py','import_book.py','server.py','demo','ui')) {
+foreach ($item in @('engine.py','export_book.py','import_book.py','server.py','demo','ui')) {
     Copy-Item -LiteralPath (Join-Path $root "desktop\$item") -Destination $desktop -Recurse
 }
 [IO.Directory]::CreateDirectory((Join-Path $target 'tools')) | Out-Null
