@@ -15,6 +15,10 @@ Solo una ventana puede usar la biblioteca a la vez. Si abres una segunda, avisa 
 
 **Importar una serie.** En Explorar → Local, **Importar carpeta** convierte una carpeta de CBZ o ZIP (por ejemplo, las descargas de Mihon copiadas desde el teléfono) en un solo título. Puedes cambiar el nombre de la serie antes de empezar. Los capítulos se suben uno por uno con barra de progreso y botón para cancelar; si repites la importación, se saltan los que ya estaban. Se quita el sufijo que Mihon añade al nombre (`_5bdc33`) y las páginas se reconocen por su contenido aunque la extensión no coincida. La carpeta original no se modifica. **Importar CBZ** sigue creando un título a partir de un solo archivo.
 
+**Exportar.** En la ficha de un título, el menú ⋮ ofrece **Exportar serie a una carpeta…**, y la barra de selección de capítulos tiene **Exportar a una carpeta**. Windows pregunta la carpeta y se guarda `Carpeta/Serie/Capítulo.cbz` con `ComicInfo.xml`, listo para volver a importar o leer en otro lector. Los capítulos que ya existen en esa carpeta se saltan. Los capítulos no descargados se bajan de la fuente al exportar, así que necesitan Internet.
+
+**Portada propia.** En el menú ⋮ de la ficha, **Cambiar portada…** usa una imagen tuya (PNG, JPEG, WEBP, GIF, AVIF o BMP, hasta 8 MB) en la biblioteca y la ficha; **Restaurar portada original** la quita. Se guarda en `portadas` dentro de los datos y no cambia nada en la fuente.
+
 En la ficha de un título puedes añadirlo a la biblioteca, asignarle categorías, filtrar y ordenar capítulos, seleccionar varios (Mayús amplía la selección) y marcarlos como leídos, añadir marcadores, descargarlos o borrar sus descargas.
 
 ## Lector

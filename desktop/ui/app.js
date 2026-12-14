@@ -718,6 +718,36 @@ async function renderManga(page, [rawId], alive, refresh = false) {
   const headNode = el("div");
   const fab = el("button", { class: "fab", type: "button" });
   onLeave(() => fab.remove());
+  const coverInput = el("input", { type: "file", hidden: true, accept: "image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp",
+    onchange: () => changeCover(coverInput) });
+  page.append(coverInput);
+
+  async function changeCover(input) {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) { toast("La imagen debe pesar menos de 8 MB.", true); return; }
+    try {
+      const url = new URL("client/custom-cover", location.href);
+      url.searchParams.set("manga", String(id));
+      const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "No se pudo cambiar la portada.");
+      Object.assign(data, result);
+      state.library = null;
+      if (alive()) drawHero();
+      toast("Portada cambiada.");
+    } catch (error) { toast(error.message, true); }
+  }
+
+  async function resetCover() {
+    try {
+      Object.assign(data, await api.post("cover-reset", { manga: id }));
+      state.library = null;
+      if (alive()) drawHero();
+      toast("Portada original restaurada.");
+    } catch (error) { toast(error.message, true); }
+  }
 
   function hero() {
     const synopsis = el("p", { class: "synopsis clamped", text: data.description || "Sin descripción." });
@@ -754,7 +784,10 @@ async function renderManga(page, [rawId], alive, refresh = false) {
           { text: "Marcar todo como no leído", icon: "check", action: () => markChapters(data.chapters.filter((c) => c.read || c.lastPageRead), { read: false, lastPageRead: 0 }) },
           { text: "Descargar no leídos", icon: "download", action: () => download(data.chapters.filter((c) => !c.read && !c.downloaded)) },
           { text: "Descargar todo", icon: "download", action: () => download(data.chapters.filter((c) => !c.downloaded)) },
-        ]))),
+          { text: "Exportar serie a una carpeta…", icon: "folder", action: () => exportChapters(data.chapters, data.title) },
+          { text: "Cambiar portada…", icon: "edit", action: () => coverInput.click() },
+          data.customCover ? { text: "Restaurar portada original", icon: "refresh", action: () => resetCover() } : null,
+        ].filter(Boolean)))),
       el("div", { class: "hero-body" },
         el("div", { class: "hero-cover" }, data.cover ? el("img", { src: data.cover, alt: "Portada de " + data.title }) : null),
         el("div", {},
@@ -981,6 +1014,7 @@ async function renderManga(page, [rawId], alive, refresh = false) {
         iconButton("refresh", "Marcar como no leído", () => markChapters(chosen, { read: false, lastPageRead: 0 })),
         iconButton("bookmark", "Alternar marcador", () => markChapters(chosen, { bookmarked: !chosen.every((c) => c.bookmarked) })),
         iconButton("download", "Descargar", () => download(chosen)),
+        iconButton("folder", "Exportar a una carpeta", () => exportChapters(chosen, data.title)),
         iconButton("trash", "Borrar descargas", () => deleteDownloads(chosen))));
     } else {
       fill(headNode, el("div", { class: "chapter-head" },
@@ -1179,6 +1213,58 @@ async function importChapter(input) {
     navigate("fuente/0/" + encodeURIComponent(data.title));
   } catch (error) {
     toast(error instanceof TypeError ? "Se perdió la conexión durante la importación." : error.message, true);
+  }
+}
+
+// ----- export -------------------------------------------------------------
+// The native window shows the folder dialog and hands the bridge the path; the page only ever
+// sees an opaque token for it.
+const folderRequests = new Map();
+window.chrome?.webview?.addEventListener("message", (event) => {
+  const reply = event.data;
+  const resolve = reply && folderRequests.get(reply.id);
+  if (!resolve) return;
+  folderRequests.delete(reply.id);
+  resolve(reply.cancel ? null : reply);
+});
+function pickFolder() {
+  if (!window.chrome?.webview) { toast("Elegir carpeta solo funciona en la ventana de Yomu-Mihon.", true); return Promise.resolve(null); }
+  const id = Math.random().toString(36).slice(2, 12);
+  return new Promise((resolve) => { folderRequests.set(id, resolve); window.chrome.webview.postMessage("pick-folder:" + id); });
+}
+
+let exportPanel = null;
+async function exportChapters(chapters, title) {
+  if (!chapters.length) { toast("No hay capítulos para exportar.", true); return; }
+  if (exportPanel) { toast("Ya hay una exportación en curso.", true); return; }
+  const folder = await pickFolder();
+  if (!folder) return;
+  const ordered = chapters.slice().sort((a, b) => a.sourceOrder - b.sourceOrder);
+  let status;
+  try {
+    status = await api.post("export", { chapters: ordered.map((c) => c.id), folder: folder.token });
+  } catch (error) { toast(error.message, true); return; }
+  const label = el("span", { text: "Preparando…" });
+  const bar = el("progress", { max: String(status.total), value: "0" });
+  exportPanel = el("div", { class: "toast import-progress" }, el("strong", { text: "Exportando «" + title + "» a «" + folder.name + "»" }), label, bar,
+    el("button", { class: "btn", type: "button", text: "Cancelar", onclick: () => { api.post("export-cancel").catch(() => {}); label.textContent = "Cancelando…"; } }));
+  document.getElementById("toasts").append(exportPanel);
+  while (status.running) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    try { status = await api.get("export-status"); } catch { continue; }
+    bar.value = status.done;
+    label.textContent = status.done + " de " + status.total + (status.current ? " · " + status.current : "");
+  }
+  exportPanel.remove();
+  exportPanel = null;
+  const summary = status.written + " exportados" + (status.skipped ? ", " + status.skipped + " ya existían" : "")
+    + (status.failed.length ? ", " + status.failed.length + " con error" : "") + (status.cancelled ? " (cancelado)" : "") + ".";
+  if (status.failed.length) {
+    await showDialog((close) => [el("h2", { text: "Exportación a «" + folder.name + "»" }), el("p", { text: summary }),
+      el("ul", { class: "muted small import-errors" }, status.failed.slice(0, 50).map((line) => el("li", { text: line }))),
+      el("div", { class: "dialog-actions" }, el("button", { class: "btn btn-primary", type: "button", text: "Aceptar", onclick: () => close(true) }))]);
+  } else {
+    toast("«" + folder.name + "»: " + summary);
   }
 }
 

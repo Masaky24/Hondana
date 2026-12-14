@@ -96,7 +96,10 @@ internal sealed class ReaderWindow : Form
                 return;
             var web = view.CoreWebView2;
             web.Settings.AreHostObjectsAllowed = false;
-            web.Settings.IsWebMessageEnabled = false;
+            // Web messages carry one request only: "pick-folder:<id>". The chosen path goes to the
+            // bridge over its private stdin; the page only gets an opaque token and the folder name.
+            web.Settings.IsWebMessageEnabled = true;
+            web.WebMessageReceived += (sender, args) => PickFolder(web, address, args);
             web.Settings.AreDefaultScriptDialogsEnabled = false;
             web.Settings.AreDevToolsEnabled = false;
             web.Settings.AreDefaultContextMenusEnabled = false;
@@ -127,6 +130,69 @@ internal sealed class ReaderWindow : Form
                 ? "No se pudo iniciar Suwayomi." : error.Message;
         }
         await StopBridge();
+    }
+
+    private bool picking;
+
+    private void PickFolder(CoreWebView2 web, string address, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        string message;
+        try { message = args.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
+        if (!args.Source.StartsWith(address, StringComparison.Ordinal) || message == null ||
+            !System.Text.RegularExpressions.Regex.IsMatch(message, "^pick-folder:[A-Za-z0-9]{1,32}$"))
+            return;
+        string id = message.Substring("pick-folder:".Length);
+        if (picking || bridge == null || bridge.HasExited)
+        {
+            web.PostWebMessageAsJson("{\"id\":\"" + id + "\",\"cancel\":true}");
+            return;
+        }
+        picking = true;
+        try
+        {
+            using (var dialog = new FolderBrowserDialog {
+                Description = "Elige dónde guardar los capítulos exportados",
+                ShowNewFolderButton = true })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK || !Directory.Exists(dialog.SelectedPath))
+                {
+                    web.PostWebMessageAsJson("{\"id\":\"" + id + "\",\"cancel\":true}");
+                    return;
+                }
+                string path = Path.GetFullPath(dialog.SelectedPath);
+                byte[] random = new byte[16];
+                using (var generator = System.Security.Cryptography.RandomNumberGenerator.Create())
+                    generator.GetBytes(random);
+                string token = BitConverter.ToString(random).Replace("-", "").ToLowerInvariant();
+                byte[] line = new UTF8Encoding(false).GetBytes("folder " + token + " " + path + "\n");
+                Stream input = bridge.StandardInput.BaseStream;
+                input.Write(line, 0, line.Length);
+                input.Flush();
+                string name = new DirectoryInfo(path).Name;
+                if (String.IsNullOrEmpty(name)) name = path;
+                web.PostWebMessageAsJson("{\"id\":\"" + id + "\",\"token\":\"" + token + "\",\"name\":" + JsonString(name) + "}");
+            }
+        }
+        catch (Exception)
+        {
+            web.PostWebMessageAsJson("{\"id\":\"" + id + "\",\"cancel\":true}");
+        }
+        finally
+        {
+            picking = false;
+        }
+    }
+
+    private static string JsonString(string value)
+    {
+        var text = new StringBuilder("\"");
+        foreach (char c in value)
+        {
+            if (c == '"' || c == '\\') text.Append('\\').Append(c);
+            else if (c < ' ') text.Append("\\u").Append(((int)c).ToString("x4"));
+            else text.Append(c);
+        }
+        return text.Append('"').ToString();
     }
 
     private FormWindowState stateBeforeFullScreen = FormWindowState.Normal;

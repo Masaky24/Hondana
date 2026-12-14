@@ -19,7 +19,8 @@ from threading import Condition, Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
 from desktop.engine import Engine
-from desktop.import_book import import_chapter, import_series_chapter
+from desktop.export_book import Exporter
+from desktop.import_book import check_image, import_chapter, import_series_chapter
 from tools.verify_suwayomi import HOST, GraphQLError, SuwayomiApi
 
 
@@ -164,6 +165,7 @@ class ReaderApi:
     def __init__(self, port, prefix, temp_dir):
         self.engine = SuwayomiApi(port)
         self.prefix = prefix
+        self.covers_dir = Path(temp_dir).parent / "portadas"
         self.pages = OrderedDict()
         self.icons = {}
         self.lock = Lock()
@@ -173,9 +175,48 @@ class ReaderApi:
     def cover_for(self, manga):
         thumbnail = manga.pop("thumbnailUrl", None)
         manga_id = manga.get("id")
-        if thumbnail and manga_id and thumbnail.startswith(f"/api/v1/manga/{manga_id}/thumbnail"):
+        custom = self.custom_cover_path(manga_id) if isinstance(manga_id, int) else None
+        if custom is not None and custom.exists():
+            # The version busts the browser cache when the user changes the cover.
+            manga["cover"] = f"{self.prefix}client/cover?manga={manga_id}&v={custom.stat().st_mtime_ns}"
+        elif thumbnail and manga_id and thumbnail.startswith(f"/api/v1/manga/{manga_id}/thumbnail"):
             manga["cover"] = f"{self.prefix}client/cover?manga={manga_id}"
         return manga
+
+    # ----- custom covers ---------------------------------------------------
+    def custom_cover_path(self, manga_id):
+        return self.covers_dir / f"{int(manga_id)}.img"
+
+    def set_custom_cover(self, manga_id, stream, size):
+        if not 1 <= size <= 8 * 1024 * 1024:
+            raise ValueError("La imagen debe pesar entre 1 byte y 8 MB.")
+        data = stream.read(size)
+        if len(data) != size:
+            raise ValueError("La imagen llegó incompleta. Intenta de nuevo.")
+        check_image(data)
+        self.engine.graphql("query ($id: Int!) { manga(id: $id) { id } }", {"id": manga_id}, timeout=20)
+        self.covers_dir.mkdir(exist_ok=True)
+        target = self.custom_cover_path(manga_id)
+        partial = target.with_suffix(".part")
+        partial.write_bytes(data)
+        os.replace(partial, target)
+        return {"cover": self.cover_for({"id": manga_id})["cover"], "customCover": True}
+
+    def reset_custom_cover(self, manga_id):
+        self.custom_cover_path(manga_id).unlink(missing_ok=True)
+        data = self.engine.graphql("query ($id: Int!) { manga(id: $id) { id thumbnailUrl } }",
+                                   {"id": manga_id}, timeout=20)["manga"]
+        return {"cover": self.cover_for(data).get("cover"), "customCover": False}
+
+    @contextmanager
+    def custom_cover(self, path):
+        with path.open("rb") as handle:
+            head = handle.read(16)
+            kind = image_kind(head)
+            if kind is None:
+                raise RuntimeError("La portada guardada no es una imagen válida.")
+            handle.seek(0)
+            yield handle, kind, path.stat().st_size
 
     @staticmethod
     def chapter_row(chapter):
@@ -340,6 +381,7 @@ class ReaderApi:
             "source": (data.get("source") or {}).get("displayName") or "",
             "categories": [node["id"] for node in data["categories"]["nodes"]],
             "meta": meta, "chapters": chapters, "warning": fetch_error,
+            "customCover": self.custom_cover_path(data["id"]).exists(),
         }
 
     def set_manga_meta(self, manga, key, value):
@@ -664,6 +706,9 @@ class ReaderApi:
         return self.fetch_image(path, MAX_IMAGE)
 
     def cover(self, manga_id):
+        custom = self.custom_cover_path(manga_id)
+        if custom.exists():
+            return self.custom_cover(custom)
         return self.fetch_image(f"/api/v1/manga/{manga_id}/thumbnail", 8 * 1024 * 1024)
 
     def icon(self, source_id):
@@ -784,6 +829,13 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 return
             route = target.path.removeprefix(self.server.prefix)
             params = parse_qs(target.query, max_num_fields=2)
+            if route == "client/custom-cover":
+                if self.headers.get_content_type() != "application/octet-stream":
+                    raise ValueError("Formato de envío incompatible.")
+                result = self.server.api.set_custom_cover(bounded_id(params.get("manga", [""])[0], minimum=1),
+                                                          self.rfile, int(self.headers.get("Content-Length", "0")))
+                self.reply_json(200, result)
+                return
             if route == "client/import-series":
                 if self.headers.get_content_type() != "application/octet-stream":
                     raise ValueError("Formato de envío incompatible.")
@@ -820,6 +872,12 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 result = api.extension_catalog()
             elif route == "client/extension":
                 result = api.extension_action(body.get("package"), body.get("action"))
+            elif route == "client/cover-reset":
+                result = api.reset_custom_cover(bounded_id(body.get("manga"), minimum=1))
+            elif route == "client/export":
+                result = self.server.exporter.start(id_list(body.get("chapters")), body.get("folder"))
+            elif route == "client/export-cancel":
+                result = self.server.exporter.cancel()
             elif route == "client/library":
                 result = api.set_in_library(bounded_id(body.get("manga"), minimum=1),
                                             strict_bool(body.get("inLibrary"), "inLibrary"))
@@ -891,6 +949,8 @@ class ReaderHandler(BaseHTTPRequestHandler):
             one = lambda name, default="": params.get(name, [default])[0]
             if route == "client/sources":
                 result = api.sources()
+            elif route == "client/export-status":
+                result = self.server.exporter.status()
             elif route in ("client/search", "client/global"):
                 source = str(bounded_id(one("source"), LONG_LIMIT))
                 query = one("q").strip()
@@ -1005,10 +1065,28 @@ def main():
     parser.add_argument("--data", type=Path, required=True)
     args = parser.parse_args()
     stopping = Event()
+    exporter_box = []
+    pending_folders = []
 
     def watch_parent():
+        # The window keeps stdin open while it lives. Each line it writes registers a folder the
+        # user chose in a native dialog ("folder <token> <path>"); end of input means "stop".
+        # Unbuffered reads on purpose: a daemon thread blocked inside Python's buffered stdin
+        # crashes the interpreter at exit (seen as 0xC0000005 when startup fails).
+        pending = b""
         try:
-            os.read(sys.stdin.fileno(), 1)
+            while block := os.read(sys.stdin.fileno(), 4096):
+                pending += block
+                while b"\n" in pending and len(pending) < 65536:
+                    raw, pending = pending.split(b"\n", 1)
+                    parts = raw.decode("utf-8", "replace").rstrip("\r").split(" ", 2)
+                    if len(parts) == 3 and parts[0] == "folder":
+                        if exporter_box:
+                            exporter_box[0].register_folder(parts[1], parts[2])
+                        else:
+                            pending_folders.append(parts[1:])
+                if len(pending) >= 65536:
+                    pending = b""
         finally:
             stopping.set()
 
@@ -1022,6 +1100,10 @@ def main():
         with DesktopServer((HOST, 0), ReaderHandler, engine, stopping) as server:
             server.prefix = f"/{secrets.token_urlsafe(24)}/"
             server.api = ReaderApi(port, server.prefix, engine.data_dir / "tmp")
+            server.exporter = Exporter(server.api.engine.graphql, server.api.fetch_image, stopping)
+            exporter_box.append(server.exporter)
+            for token, path in pending_folders:
+                server.exporter.register_folder(token, path)
             server.data_dir = engine.data_dir
             worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.2})
             worker.start()

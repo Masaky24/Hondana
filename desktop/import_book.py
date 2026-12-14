@@ -64,6 +64,23 @@ def import_chapter(directory, filename, stream, size, cancel=None):
     return title
 
 
+def check_image(data):
+    """Decode an uploaded image fully; raise ValueError unless it is a sane, known image."""
+    if not 1 <= len(data) <= 8 * 1024 * 1024:
+        raise ValueError("La imagen debe pesar entre 1 byte y 8 MB.")
+    try:
+        with Image.open(BytesIO(data), formats=ALLOWED_FORMATS) as image:
+            if image.width * image.height > MAX_PIXELS:
+                raise ValueError("La imagen supera el límite de 48 megapíxeles.")
+            image.verify()
+        with Image.open(BytesIO(data), formats=ALLOWED_FORMATS) as image:
+            image.load()
+    except Image.DecompressionBombError as error:
+        raise ValueError("La imagen supera el límite de 48 megapíxeles.") from error
+    except (OSError, SyntaxError, EOFError) as error:
+        raise ValueError("El archivo no es una imagen válida.") from error
+
+
 SERIES_CHAPTERS = 5000
 DOWNLOAD_SUFFIX = re.compile(r"_[0-9a-f]{6}$")  # Mihon adds a short hash to downloaded chapters
 

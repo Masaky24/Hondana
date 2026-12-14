@@ -131,6 +131,14 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   vez a los 2,5 s. Medido con `tests/caratulas.cjs`: 64 de 64 desde la caché en 15–45 ms; en frío
   de una en una ≤0,9 s, en paralelo hasta ~4 s en LectorTMO (lentitud de la fuente).
 
+- Exportar y portada propia (14/12/2026). `desktop/export_book.py` escribe `<carpeta>/<serie>/<capítulo>.cbz`
+  con ComicInfo en un hilo (`client/export`, `export-status`, `export-cancel`). La página nunca envía rutas:
+  la ventana C# muestra `FolderBrowserDialog` al recibir el mensaje web `pick-folder:<id>`, escribe
+  `folder <token> <ruta>` en la entrada estándar del puente y devuelve solo el token. El puente lee esa
+  entrada con `os.read` sin búfer (un hilo bloqueado en `sys.stdin.buffer` hacía caer Python al salir,
+  0xC0000005). Portadas propias en `<datos>/portadas/<id>.img` (`client/custom-cover`, `cover-reset`);
+  la URL lleva `&v=<mtime>` para refrescar la caché.
+
 ## Pendientes, por orden
 
 1. HECHO: procesos y cierre verificados.
