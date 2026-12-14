@@ -16,15 +16,23 @@ Lector de manga de escritorio para Windows 10/11 x64, pensado para leer cómodo 
 
 ## Descargar e instalar
 
-1. Entra en [Releases](../../releases) y descarga `Hondana-<versión>-windows-x64.zip`.
-2. Descomprímelo donde quieras (por ejemplo `Documentos\Hondana`) y abre `Hondana.exe`.
-3. En **Explorar → Extensiones**, agrega el repositorio de extensiones que uses e instala tus fuentes. También puedes importar CBZ o carpetas de capítulos, o restaurar un respaldo de Mihon en **Más → Datos y respaldos**.
+**La forma fácil (recomendada):**
+
+1. Entra en [la última versión](../../releases/latest) y descarga **`Hondana-<versión>-instalador.exe`**.
+2. Ábrelo y pulsa *Siguiente* hasta terminar. No pide permisos de administrador.
+3. Abre Hondana desde el menú Inicio o el escritorio.
+
+Windows puede mostrar «Windows protegió su PC» porque el instalador no tiene firma de pago. Pulsa *Más información* → *Ejecutar de todas formas*. Si prefieres comprobarlo, cada archivo trae su suma SHA-256.
+
+**Versión portable (sin instalar):** descarga `Hondana-<versión>-windows-x64.zip`, descomprímelo donde quieras y abre `Hondana.exe`.
+
+**Primeros pasos.** En **Explorar → Extensiones**, agrega el repositorio de extensiones que uses e instala tus fuentes. También puedes importar CBZ o carpetas de capítulos, o restaurar un respaldo de Mihon en **Más → Datos y respaldos**.
 
 Requisitos: Windows 10 u 11 de 64 bits y el runtime de WebView2 (Windows ya lo trae). No necesita instalar Java ni Python: van dentro del paquete.
 
-**Dónde se guardan tus datos.** En `%LOCALAPPDATA%\Hondana\datos`. Si mueves la carpeta del programa, Hondana sigue usando la misma biblioteca. Para un uso **portable** (en un pendrive, por ejemplo), crea una carpeta `datos` junto a `Hondana.exe` y la biblioteca quedará ahí. Para otra ruta, define la variable de entorno `HONDANA_DATA_DIR`.
+**Dónde se guardan tus datos.** En `%LOCALAPPDATA%\Hondana\datos`. Desinstalar no los borra. Si mueves la carpeta del programa, Hondana sigue usando la misma biblioteca. Para un uso **portable** (en un pendrive, por ejemplo), crea una carpeta `datos` junto a `Hondana.exe` y la biblioteca quedará ahí. Para otra ruta, define la variable de entorno `HONDANA_DATA_DIR`.
 
-**Actualizar.** Descarga la versión nueva y reemplaza la carpeta del programa. Tu biblioteca no se toca. Antes de actualizar conviene crear un respaldo en **Más → Datos y respaldos**.
+**Actualizar.** Ejecuta el instalador de la versión nueva (o reemplaza la carpeta, si usas la portable). Tu biblioteca no se toca. Antes de actualizar conviene crear un respaldo en **Más → Datos y respaldos**.
 
 El historial de cambios por versión está en [CHANGELOG.md](CHANGELOG.md).
 

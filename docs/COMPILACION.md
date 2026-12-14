@@ -13,3 +13,13 @@ La caché predeterminada es `../runtime/cliente`. En PowerShell 5.1 conviene pas
 `build-info.json` registra versiones, compilador, revisión y estado de Git. El PE puede variar entre compilaciones con herramientas de Windows distintas. Para ensayar la entrega, usar un directorio de datos de prueba mediante `HONDANA_DATA_DIR`. La receta no usa la biblioteca.
 
 El producto `0.2.0-dev.1+<revisión>` identifica una candidata. El número de archivo de Windows es `0.0.2.0`. Sin Git, la revisión aparece como `sin-git`. La marca `.dirty` señala cambios locales.
+
+## Instalador
+
+Con Inno Setup 6 instalado (`winget install JRSoftware.InnoSetup`):
+
+```powershell
+.\tools\build-installer.ps1 -Package <paquete compilado> -Output <carpeta>
+```
+
+Genera `Hondana-<versión>-instalador.exe`: instalación por usuario en `%LOCALAPPDATA%\Programs\Hondana`, sin administrador. La biblioteca (`%LOCALAPPDATA%\Hondana`) no se toca al desinstalar ni al actualizar.

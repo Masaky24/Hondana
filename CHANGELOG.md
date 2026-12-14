@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 
 ## [Sin publicar]
 
+### Añadido
+- Instalador para Windows (`tools/build-installer.ps1`, Inno Setup): sin administrador, accesos en Inicio y escritorio, desinstalación desde Aplicaciones sin borrar la biblioteca.
+
 ## [0.3.0] - 2026-12-14
 
 El proyecto se llamaba «Yomu-Mihon». Pasa a llamarse **Hondana** (本棚, «estantería») para no usar la marca de Mihon ni chocar con otros lectores llamados «Yomu».
