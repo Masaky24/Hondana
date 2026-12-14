@@ -172,28 +172,38 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   carpeta de respaldos con el mensaje `open-backups`. Prueba: `tests/respaldos.cjs`. Sin probar: un
   respaldo real creado por Mihon en Android.
 
-## Revisión de prioridades (14/12/2026, versión a586d32)
+## Revisión de prioridades (14/12/2026) y estado
 
-Obligatorias, de mayor a menor:
-1. Restaurar un respaldo real de Mihon (Android). Es la vía para traer la biblioteca del teléfono y solo
-   está probado con respaldos del propio motor.
-2. Una sola instancia: abrir el exe dos veces hace fallar la segunda por el bloqueo de datos; debe traer
-   al frente la ventana abierta.
-3. Fuentes con Cloudflare (p. ej. LectorTmo.online responde «Cloudflare bypass currently disabled»).
-   Investigar la opción integrada del motor (KCEF) o FlareSolverr local antes de decidir.
-4. Fuente local lenta con muchas series (20 s con 230; supera 45 s con 1000).
-5. Ruta de datos relativa (`<exe>/../work/datos-cliente`): si se mueve `Final`, abre una biblioteca vacía
-   sin avisar. Mostrar la ruta en Más y avisar si no existe.
-6. Las portadas propias (`<datos>/portadas`) no entran en el respaldo.
-Comprobado sin problema: el motor escucha solo en 127.0.0.1 aunque `server.conf` diga 0.0.0.0.
+Hecho en esta ronda (commits c2bd6c5 a 7818393):
+1. Respaldo de Mihon: `tests/respaldo_mihon.py` arma un .tachibk con los campos de Mihon (incluidos los
+   que el motor no conoce) y lo restaura: categorías por orden, leídos, marcadores, fuente faltante.
+   Falta probar un respaldo real del teléfono.
+2. Instancia única: mutex `Local\YomuMihon-<hash de la carpeta de datos>`; la segunda apertura señala
+   un evento y la primera vuelve al frente (restaurada si estaba minimizada).
+3. Cloudflare: error `source_cloudflare` con botón «Abrir verificación». La ventana abre
+   `http://127.0.0.1:<motor>/api/v1/webview#<url>` (navegador KCEF del motor, transmitido como imágenes)
+   en una ventana aparte; al cerrarla la página reintenta. LectorTmo.online muestra la casilla
+   «Verify you are human»: la marca el usuario, no la automatizamos. Sin probar el paso completo.
+4. Fuente local: firma de carpetas (nombre + fecha). Sin cambios responde desde `mangas(sourceId 0)`
+   (0,06 s con 230 series, antes 21 s); con cambios reescanea (11 s) con límite de 600 s. Se escribe
+   `cover.jpg` (400x600) en cada serie sin portada al importar o reescanear (escaneo 2x más rápido).
+5. Carpeta de datos: si falta la de por defecto, aviso antes de crear una biblioteca vacía.
+   Nota: `work/work/datos-cliente` lo crearon candidatas abiertas sin perfil; no es la biblioteca real.
+6. Portadas propias: JPEG 400x600 en `<datos>/portadas` y copia en metadatos `yomu.portada` (cuenta) +
+   `yomu.portada.N` (trozos de 4000 caracteres; el motor admite 4096 por valor). Tras restaurar,
+   `ReaderApi.restore_covers` las reconstruye.
+7. Ventana: tamaño, posición, monitor y maximizado en `<datos>/ventana.txt`; se ignora si ese monitor ya
+   no está.
+8. Precarga: a 3 páginas del final se pide el capítulo siguiente y sus 3 primeras páginas.
+9. «Ocultar repetidos» en el filtro de capítulos (mismo nombre normalizado y número). La serie del usuario
+   no tiene repetidos: los «7» de la revisión eran capítulos extra (.05/.06), error de esa revisión.
+10. Filtros de biblioteca de tres estados (incluir, excluir, quitar); el botón de actualizar de la
+    biblioteca actualiza solo la categoría abierta si hay varias pestañas.
+11. Cola de descargas con subir/bajar (`reorderChapterDownload`) y ajuste «Borrar al terminar de leer»
+    (borra al cambiar de capítulo o cerrar el lector).
 
-Mejoras, de mayor a menor: recordar tamaño, posición y monitor de la ventana; precargar el capítulo
-siguiente; ocultar capítulos duplicados (p. ej. «Capitulo»/«Capítulo»); filtros de tres estados y
-actualización por categoría; cola de descargas reordenable y borrar tras leer; recorte de bordes;
-preferencias completas por serie; migración entre fuentes; rastreadores opcionales.
-
-Por medir: Novedades con capítulos nuevos reales; RAM y CPU con webtoons de más de 100 páginas
-(referencia: unos 890 MB con un capítulo abierto; Java no tiene límite de memoria fijado).
+Queda: recorte de bordes, preferencias completas por serie, migración entre fuentes, rastreadores.
+Sin revisar en la ventana: botón de verificación, filtros de tres estados, flechas de la cola.
 
 ## Pendientes, por orden
 

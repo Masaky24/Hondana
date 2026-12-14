@@ -103,7 +103,7 @@ class MessageTests(unittest.TestCase):
         cases = [
             (GraphQLError("GraphQL: No search"), (501, "search_unsupported")),
             (GraphQLError("UnknownHostException"), (502, "source_connection")),
-            (GraphQLError("Cloudflare bypass currently disabled"), (403, "source_access")),
+            (GraphQLError("Cloudflare bypass currently disabled"), (403, "source_cloudflare")),
             (TimeoutError(), (504, "timeout")),
             (ConnectionRefusedError(), (503, "engine_unavailable")),
             (GraphQLError("Fallo de datos"), (502, "engine_error")),
@@ -129,7 +129,7 @@ class SeriesImportTests(unittest.TestCase):
         self.assertEqual(self.send("Capítulo 2_000921.cbz")["chapter"], "Capítulo 2")
         self.assertEqual(self.send("Extra 3.zip")["chapter"], "Extra 3")
         folder = self.root / "local" / "Serie Larga De Prueba"
-        self.assertEqual(sorted(path.name for path in folder.iterdir()), ["Capitulo 1.cbz", "Capítulo 2.cbz", "Extra 3.cbz"])
+        self.assertEqual(sorted(path.name for path in folder.iterdir()), ["Capitulo 1.cbz", "Capítulo 2.cbz", "Extra 3.cbz", "cover.jpg"])
 
     def test_repeating_an_import_skips_and_clashes_keep_the_original_name(self):
         self.send("Capitulo 188_b6ba00.cbz")
