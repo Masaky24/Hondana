@@ -172,6 +172,29 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   carpeta de respaldos con el mensaje `open-backups`. Prueba: `tests/respaldos.cjs`. Sin probar: un
   respaldo real creado por Mihon en Android.
 
+## Revisión de prioridades (14/12/2026, versión a586d32)
+
+Obligatorias, de mayor a menor:
+1. Restaurar un respaldo real de Mihon (Android). Es la vía para traer la biblioteca del teléfono y solo
+   está probado con respaldos del propio motor.
+2. Una sola instancia: abrir el exe dos veces hace fallar la segunda por el bloqueo de datos; debe traer
+   al frente la ventana abierta.
+3. Fuentes con Cloudflare (p. ej. LectorTmo.online responde «Cloudflare bypass currently disabled»).
+   Investigar la opción integrada del motor (KCEF) o FlareSolverr local antes de decidir.
+4. Fuente local lenta con muchas series (20 s con 230; supera 45 s con 1000).
+5. Ruta de datos relativa (`<exe>/../work/datos-cliente`): si se mueve `Final`, abre una biblioteca vacía
+   sin avisar. Mostrar la ruta en Más y avisar si no existe.
+6. Las portadas propias (`<datos>/portadas`) no entran en el respaldo.
+Comprobado sin problema: el motor escucha solo en 127.0.0.1 aunque `server.conf` diga 0.0.0.0.
+
+Mejoras, de mayor a menor: recordar tamaño, posición y monitor de la ventana; precargar el capítulo
+siguiente; ocultar capítulos duplicados (p. ej. «Capitulo»/«Capítulo»); filtros de tres estados y
+actualización por categoría; cola de descargas reordenable y borrar tras leer; recorte de bordes;
+preferencias completas por serie; migración entre fuentes; rastreadores opcionales.
+
+Por medir: Novedades con capítulos nuevos reales; RAM y CPU con webtoons de más de 100 páginas
+(referencia: unos 890 MB con un capítulo abierto; Java no tiene límite de memoria fijado).
+
 ## Pendientes, por orden
 
 1. HECHO: procesos y cierre verificados.
