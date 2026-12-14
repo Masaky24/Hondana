@@ -248,7 +248,7 @@ const api = {
 function offline(error) {
   if (error.name === "AbortError") throw error;
   setEngine("error", "Conexión local interrumpida");
-  throw new Error("Se perdió la conexión con Yomu. Vuelve a abrir la aplicación.");
+  throw new Error("Se perdió la conexión con Hondana. Vuelve a abrir la aplicación.");
 }
 async function handle(response, sent = {}) {
   let data = null;
@@ -270,7 +270,7 @@ async function handle(response, sent = {}) {
 /* The window opens the engine's own browser on the source's site; once closed, retry. */
 const verifyWaiters = [];
 async function openVerification(target, retry) {
-  if (!window.chrome?.webview) { toast("La verificación solo está disponible en la ventana de Yomu.", true); return; }
+  if (!window.chrome?.webview) { toast("La verificación solo está disponible en la ventana de Hondana.", true); return; }
   try {
     const { url } = await api.get("verify", target);
     window.chrome.webview.postMessage("open-webview:" + url);
@@ -1365,7 +1365,7 @@ window.chrome?.webview?.addEventListener("message", (event) => {
   resolve(reply.cancel ? null : reply);
 });
 function pickFolder(kind = "") {
-  if (!window.chrome?.webview) { toast("Elegir carpeta solo funciona en la ventana de Yomu.", true); return Promise.resolve(null); }
+  if (!window.chrome?.webview) { toast("Elegir carpeta solo funciona en la ventana de Hondana.", true); return Promise.resolve(null); }
   const id = Math.random().toString(36).slice(2, 12);
   return new Promise((resolve) => { folderRequests.set(id, resolve); window.chrome.webview.postMessage("pick-folder:" + id + (kind ? ":" + kind : "")); });
 }
@@ -1466,7 +1466,7 @@ function backupSection(alive) {
         } }, icon("download"), el("span", { text: "Crear respaldo ahora…" })),
         el("button", { class: "btn", type: "button", onclick: () => fileInput.click() }, icon("import"), el("span", { text: "Restaurar desde archivo…" })),
         el("button", { class: "btn", type: "button", onclick: () => window.chrome?.webview?.postMessage("open-backups") }, icon("folder"), el("span", { text: "Abrir carpeta de respaldos" }))),
-      setting("Respaldo automático", "El motor guarda una copia en la carpeta de respaldos mientras Yomu está abierto.",
+      setting("Respaldo automático", "El motor guarda una copia en la carpeta de respaldos mientras Hondana está abierto.",
         select("backupInterval", { 0: "Nunca", 1: "Cada día", 2: "Cada 2 días", 3: "Cada 3 días", 7: "Cada semana" })),
       setting("Conservar respaldos automáticos", "Los más antiguos se borran solos.",
         select("backupTTL", { 7: "7 días", 14: "14 días", 30: "30 días", 60: "60 días", 90: "90 días" })),
@@ -1921,7 +1921,7 @@ async function renderMore(page, _args, alive) {
       return node;
     };
     fill(engineNode,
-      setting("Actualización automática", "Cada cuánto busca capítulos nuevos mientras Yomu está abierto.",
+      setting("Actualización automática", "Cada cuánto busca capítulos nuevos mientras Hondana está abierto.",
         engineSelect("globalUpdateInterval", { 0: "Nunca", 6: "Cada 6 horas", 12: "Cada 12 horas", 24: "Cada día", 48: "Cada 2 días", 168: "Cada semana" })),
       setting("Omitir títulos completados", "No busca novedades en series marcadas como finalizadas.", engineToggle("excludeCompleted")),
       setting("Omitir títulos sin empezar", "No busca novedades en títulos de los que no has leído nada.", engineToggle("excludeNotStarted")),
@@ -1936,7 +1936,7 @@ async function renderMore(page, _args, alive) {
     el("section", {}, el("h2", { text: "Apariencia" }),
       setting("Tema", null, segmented("theme", { dark: "Oscuro", light: "Claro" }))),
     el("section", {}, el("h2", { text: "Biblioteca" }),
-      setting("Actualizar al abrir", "Busca capítulos nuevos de tus títulos al iniciar Yomu.", toggle("updateOnStart")),
+      setting("Actualizar al abrir", "Busca capítulos nuevos de tus títulos al iniciar Hondana.", toggle("updateOnStart")),
       setting("Insignias de capítulos", "Muestra no leídos y descargados sobre las portadas.", toggle("libraryBadges")),
       setting("Botón continuar", "Muestra un acceso para seguir leyendo sobre cada portada.", toggle("libraryContinue"))),
     el("section", {}, el("h2", { text: "Actualizaciones y descargas" }), engineNode),
@@ -1961,7 +1961,7 @@ async function renderMore(page, _args, alive) {
           ["M · Enter", "Mostrar u ocultar el menú"], ["B", "Marcador del capítulo"], ["D", "Doble página"], ["Ctrl + rueda · + −", "Zoom"], ["Esc", "Salir"]]
           .map(([keys, text]) => [el("span", {}, keys.split(" ").map((key) => el("span", { class: "kbd", text: key }))), el("span", { text })]))),
     el("section", {}, el("h2", { text: "Acerca de" }),
-      el("div", { class: "setting" }, el("span", {}, el("strong", { text: "Yomu" }),
+      el("div", { class: "setting" }, el("span", {}, el("strong", { text: "Hondana" }),
         el("small", { text: "Lector de manga para Windows inspirado en Mihon, con Suwayomi como motor local. Proyecto independiente, no afiliado a Mihon, Tachiyomi ni Suwayomi." }))),
       el("div", { class: "setting" }, el("span", {}, el("strong", { text: "Capítulo de muestra" }), el("small", { text: "Abre «La estación de lluvia» para probar el lector." })),
         el("button", { class: "btn", type: "button", text: "Abrir", onclick: () => navigate("fuente/0/" + encodeURIComponent("La estación de lluvia")) })))));

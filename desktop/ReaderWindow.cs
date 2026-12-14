@@ -27,21 +27,21 @@ internal sealed class ReaderWindow : Form
 
     private static string AppFolder
     {
-        get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Yomu"); }
+        get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hondana"); }
     }
 
     // Where the library lives, first match wins:
-    //   1. YOMU_DATA_DIR;  2. portable: a "datos" folder or "portable.txt" next to Yomu.exe;
+    //   1. HONDANA_DATA_DIR;  2. portable: a "datos" folder or "portable.txt" next to Hondana.exe;
     //   3. the development layout ..\work\datos-cliente, if it exists;
-    //   4. the library used last time (remembered in %LOCALAPPDATA%\Yomu\biblioteca.txt), so moving
-    //      the program folder keeps it;  5. %LOCALAPPDATA%\Yomu\datos.
+    //   4. the library used last time (remembered in %LOCALAPPDATA%\Hondana\biblioteca.txt), so moving
+    //      the program folder keeps it;  5. %LOCALAPPDATA%\Hondana\datos.
     // "lost" names a remembered library that is gone (deleted, or on a disconnected drive);
-    // it is null when the path came from YOMU_DATA_DIR or portable mode.
+    // it is null when the path came from HONDANA_DATA_DIR or portable mode.
     private static string ResolveDataFolder(out string lost)
     {
         lost = null;
         string root = AppDomain.CurrentDomain.BaseDirectory;
-        string fromEnvironment = Environment.GetEnvironmentVariable("YOMU_DATA_DIR");
+        string fromEnvironment = Environment.GetEnvironmentVariable("HONDANA_DATA_DIR");
         if (!String.IsNullOrWhiteSpace(fromEnvironment))
             return Path.GetFullPath(fromEnvironment);
         string portable = Path.Combine(root, "datos");
@@ -92,20 +92,20 @@ internal sealed class ReaderWindow : Form
         using (var sha = SHA256.Create())
             key = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(data.ToUpperInvariant())), 0, 10).Replace("-", "");
         bool created;
-        using (var owner = new Mutex(true, "Local\\Yomu-" + key, out created))
+        using (var owner = new Mutex(true, "Local\\Hondana-" + key, out created))
         {
             if (!created)
             {
                 try
                 {
                     AllowSetForegroundWindow(-1);
-                    using (var other = EventWaitHandle.OpenExisting("Local\\Yomu-mostrar-" + key))
+                    using (var other = EventWaitHandle.OpenExisting("Local\\Hondana-mostrar-" + key))
                         other.Set();
                 }
                 catch (Exception) { }
                 return;
             }
-            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Yomu-mostrar-" + key))
+            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Hondana-mostrar-" + key))
                 Application.Run(new ReaderWindow(data, lost, show));
         }
     }
@@ -123,7 +123,7 @@ internal sealed class ReaderWindow : Form
             catch (Exception) { } // the window or the event is gone: the app is closing
         }) { IsBackground = true };
         HandleCreated += (sender, args) => watcher.Start();
-        Text = "Yomu";
+        Text = "Hondana";
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
         MinimumSize = new Size(720, 520);
         Size = new Size(1280, 860);
@@ -148,8 +148,8 @@ internal sealed class ReaderWindow : Form
             if (!String.IsNullOrEmpty(lostLibrary))
             {
                 if (MessageBox.Show(this, "No se encuentra tu biblioteca anterior:\n\n" + lostLibrary +
-                        "\n\nSi está en un disco desconectado, conéctalo y vuelve a abrir Yomu. " +
-                        "¿Empezar una biblioteca nueva en\n" + data + "?", "Yomu",
+                        "\n\nSi está en un disco desconectado, conéctalo y vuelve a abrir Hondana. " +
+                        "¿Empezar una biblioteca nueva en\n" + data + "?", "Hondana",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 {
                     canClose = true;
@@ -175,7 +175,7 @@ internal sealed class ReaderWindow : Form
             started.BeginErrorReadLine();
             Task<string> readiness = started.StandardOutput.ReadLineAsync();
             if (await Task.WhenAny(readiness, Task.Delay(90000)) != readiness)
-                throw new TimeoutException("Suwayomi no terminó de iniciar. Vuelve a abrir Yomu.");
+                throw new TimeoutException("Suwayomi no terminó de iniciar. Vuelve a abrir Hondana.");
             string address = await readiness;
             if (closing)
                 return;
@@ -223,7 +223,7 @@ internal sealed class ReaderWindow : Form
                     return;
                 if (!args.IsSuccess)
                 {
-                    status.Text = "No se pudo abrir el lector local. Vuelve a iniciar Yomu.";
+                    status.Text = "No se pudo abrir el lector local. Vuelve a iniciar Hondana.";
                     return;
                 }
                 view.Visible = true;

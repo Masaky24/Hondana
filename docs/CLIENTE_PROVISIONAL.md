@@ -1,6 +1,6 @@
-# Yomu · Cliente provisional v0.2
+# Hondana · Cliente provisional v0.2
 
-Abre `Yomu.exe` en la carpeta `Final`. El programa arranca Suwayomi y lo cierra al salir. Está preparado para Windows 10 x64 con el runtime de WebView2 del equipo. El primer arranque tarda unos segundos mientras el motor inicia; el punto junto al logo se pone verde cuando está listo.
+Abre `Hondana.exe` en la carpeta `Final`. El programa arranca Suwayomi y lo cierra al salir. Está preparado para Windows 10 x64 con el runtime de WebView2 del equipo. El primer arranque tarda unos segundos mientras el motor inicia; el punto junto al logo se pone verde cuando está listo.
 
 Solo una ventana puede usar la biblioteca a la vez. Si abres una segunda, avisa de que la biblioteca ya está en uso.
 
@@ -15,7 +15,7 @@ Solo una ventana puede usar la biblioteca a la vez. Si abres una segunda, avisa 
 
 **Importar una serie.** En Explorar → Local, **Importar carpeta** convierte una carpeta de CBZ o ZIP (por ejemplo, las descargas de Mihon copiadas desde el teléfono) en un solo título. Puedes cambiar el nombre de la serie antes de empezar. Los capítulos se suben uno por uno con barra de progreso y botón para cancelar; si repites la importación, se saltan los que ya estaban. Se quita el sufijo que Mihon añade al nombre (`_5bdc33`) y las páginas se reconocen por su contenido aunque la extensión no coincida. La carpeta original no se modifica. **Importar CBZ** sigue creando un título a partir de un solo archivo.
 
-**Fuentes con Cloudflare.** Si una fuente pide verificación, el aviso trae «Abrir verificación»: se abre el navegador del motor en esa página; marca la casilla, espera a que cargue la web y cierra la ventana. Yomu vuelve a intentar solo.
+**Fuentes con Cloudflare.** Si una fuente pide verificación, el aviso trae «Abrir verificación»: se abre el navegador del motor en esa página; marca la casilla, espera a que cargue la web y cierra la ventana. Hondana vuelve a intentar solo.
 
 **Respaldos.** En Más → Datos y respaldos: **Crear respaldo ahora…** guarda un `.tachibk` (biblioteca, categorías, capítulos leídos, marcadores, historial y ajustes) en la carpeta que elijas; **Restaurar desde archivo…** combina un respaldo con tu biblioteca actual, y la lista de abajo restaura los respaldos automáticos del motor (por defecto uno al día, guardados 14 días) o la copia que se crea sola antes de cada restauración. No incluye capítulos descargados ni archivos locales: para eso está Exportar.
 

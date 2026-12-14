@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Measures how covers load from online sources: time and result of each cover through the bridge,
 // one at a time and then in parallel, to tell the source's speed apart from the app's.
-// YOMU_TEST_EXTENSIONS=pkg1,pkg2 (Keiyoushi packages). Needs Internet. Uses a temporary profile.
+// HONDANA_TEST_EXTENSIONS=pkg1,pkg2 (Keiyoushi packages). Needs Internet. Uses a temporary profile.
 const fs = require("node:fs");
 const { newProfile, request, bridge } = require("./support.cjs");
 
-const packages = (process.env.YOMU_TEST_EXTENSIONS || "").split(",").filter(Boolean);
+const packages = (process.env.HONDANA_TEST_EXTENSIONS || "").split(",").filter(Boolean);
 const timed = async (fn) => { const start = performance.now(); try { return { ...(await fn()), ms:Math.round(performance.now() - start) }; } catch (error) { return { error:error.message, ms:Math.round(performance.now() - start) }; } };
 
 (async () => {
@@ -55,7 +55,7 @@ const timed = async (fn) => { const start = performance.now(); try { return { ..
   } finally {
     report.stop = await server.stop();
     report.errors = server.errors().slice(-600);
-    fs.writeFileSync(process.env.YOMU_TEST_REPORT || "caratulas.json", JSON.stringify(report, null, 1));
+    fs.writeFileSync(process.env.HONDANA_TEST_REPORT || "caratulas.json", JSON.stringify(report, null, 1));
     console.log("REPORTE ESCRITO");
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

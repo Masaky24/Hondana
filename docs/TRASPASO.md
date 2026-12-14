@@ -1,17 +1,17 @@
-# Traspaso para Codex · Yomu v0.2.0-dev.1
+# Traspaso para Codex · Hondana v0.2.0-dev.1
 
 Fecha: 13 de diciembre de 2026. Autor: Claude (sesión cortada por límite de uso).
 Lee también las instrucciones locales del proyecto si existen (`AGENTS.md`, `CLAUDE.md`).
 
 ## Objetivo del usuario
 
-Convertir Yomu en la versión de PC de Mihon: funcional, con el flujo de Mihon móvil
+Convertir Hondana en la versión de PC de Mihon: funcional, con el flujo de Mihon móvil
 (Biblioteca, Novedades, Historial, Explorar, Descargas, Más, ficha, lector) y atractiva para leer.
 Sin copiar marca, logo ni interfaz literal de Mihon. Interfaz en español.
 
 ## Arquitectura (no cambió)
 
-`Yomu.exe` (C# WinForms + WebView2) → `desktop/server.py` (puente Python local, loopback,
+`Hondana.exe` (C# WinForms + WebView2) → `desktop/server.py` (puente Python local, loopback,
 prefijo secreto, Origin comprobado) → Suwayomi 2.4.2373 (Java, GraphQL). La interfaz es HTML/JS
 sin compilación. El usuario confirmó que mantiene esta arquitectura (pensó que era C++; no lo era).
 
@@ -166,7 +166,7 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   a una carpeta registrada por la ventana (`pick-folder:<id>:backup`); `validateBackup`/`restoreBackup`
   por GraphQL multipart. El motor solo aplica el mapa de archivos a variables de primer nivel: las
   consultas usan `$backup: Upload!`, no `input.backup`. Antes de restaurar se guarda
-  `<datos>/backups/yomu-antes-de-restaurar_*.tachibk`. Tras restaurar, el motor crea una categoría normal
+  `<datos>/backups/hondana-antes-de-restaurar_*.tachibk`. Tras restaurar, el motor crea una categoría normal
   «Default» (su categoría integrada exportada); `Backups.tidy` la borra si es nueva y está vacía. La
   ventana ahora acepta recargar la página con `#/ruta` (antes `location.reload()` se cancelaba) y abre la
   carpeta de respaldos con el mensaje `open-backups`. Prueba: `tests/respaldos.cjs`. Sin probar: un
@@ -178,7 +178,7 @@ Hecho en esta ronda (commits c2bd6c5 a 7818393):
 1. Respaldo de Mihon: `tests/respaldo_mihon.py` arma un .tachibk con los campos de Mihon (incluidos los
    que el motor no conoce) y lo restaura: categorías por orden, leídos, marcadores, fuente faltante.
    Falta probar un respaldo real del teléfono.
-2. Instancia única: mutex `Local\Yomu-<hash de la carpeta de datos>`; la segunda apertura señala
+2. Instancia única: mutex `Local\Hondana-<hash de la carpeta de datos>`; la segunda apertura señala
    un evento y la primera vuelve al frente (restaurada si estaba minimizada).
 3. Cloudflare: error `source_cloudflare` con botón «Abrir verificación». La ventana abre
    `http://127.0.0.1:<motor>/api/v1/webview#<url>` (navegador KCEF del motor, transmitido como imágenes)
@@ -207,16 +207,18 @@ Sin revisar en la ventana: botón de verificación, filtros de tres estados, fle
 
 ## Publicación (14/12/2026)
 
-- Nombre público: **Yomu** (antes Yomu-Mihon). Mihon es Apache-2.0 y su sección 6 no concede el uso
+- Nombre público: **Hondana** (antes Yomu-Mihon). Se descartó «Yomu»: ya existe «Yomu - Manga Reader» en la
+  App Store y un lector de macOS archivado en GitHub con ese nombre. Las claves internas `yomu.*` (meta,
+  localStorage) y `.yomu.lock` se mantienen para no perder datos ya guardados. Mihon es Apache-2.0 y su sección 6 no concede el uso
   de la marca; su FAQ advierte sobre proyectos que usan el nombre. «Mihon» solo aparece para
   describir la compatibilidad.
 - Versiones: etiquetas v0.1.0, v0.2.0 y v0.3.0 con secciones en `CHANGELOG.md`. Para una versión nueva:
   mover «Sin publicar» a la versión, subir `$product` en `tools/build-windows.ps1`, compilar,
-  empaquetar `Yomu-<v>-windows-x64.zip` (carpeta raíz `Yomu`) con su `.sha256` y crear la release.
+  empaquetar `Hondana-<v>-windows-x64.zip` (carpeta raíz `Hondana`) con su `.sha256` y crear la release.
 - La historia se reescribió antes de publicar para quitar rutas y datos personales; copia previa en
   `extras/repo-antes-de-limpiar-historia.bundle` (fuera del repositorio).
-- Datos: `YOMU_DATA_DIR` > `datos` junto al exe (portable) > `..\work\datos-cliente` > última biblioteca
-  (`%LOCALAPPDATA%\Yomu\biblioteca.txt`) > `%LOCALAPPDATA%\Yomu\datos`.
+- Datos: `HONDANA_DATA_DIR` > `datos` junto al exe (portable) > `..\work\datos-cliente` > última biblioteca
+  (`%LOCALAPPDATA%\Hondana\biblioteca.txt`) > `%LOCALAPPDATA%\Hondana\datos`.
 - Cloudflare: en LectorTmo.online la casilla vuelve a aparecer en bucle con el navegador del motor.
   El botón y la ventana funcionan; superar la verificación depende del sitio.
 - `work/publicacion/publicar.ps1` crea el repositorio público, sube la historia, las etiquetas y las
@@ -226,7 +228,7 @@ Sin revisar en la ventana: botón de verificación, filtros de tres estados, fle
 
 1. HECHO: procesos y cierre verificados.
 2. HECHO (13/12/2026): Git 2.56.1 (winget, hash verificado, firma válida) en
-   `C:\Program Files\Git`. Identidad local del repositorio: «Yomu development» con correo
+   `C:\Program Files\Git`. Identidad local del repositorio: «Hondana development» con correo
    noreply. `core.autocrlf=false` local. Commit `2f1a3af`. Candidata trazable:
    `work/candidata-v020-2f1a3af` (`0.2.0-dev.1+2f1a3afee8fc`), con unitarias, modos-lector y
    sesión larga verdes. La compilación obsoleta sin Git se movió, con permiso del usuario, a
@@ -249,7 +251,7 @@ Sin revisar en la ventana: botón de verificación, filtros de tres estados, fle
    - Sin ver: Novedades con capítulos nuevos, la cola con un error real y desinstalar o
      actualizar una extensión.
    - Advertencia para quien pruebe: `open_application` de computer use lanza una instancia
-     nueva SIN `YOMU_DATA_DIR`, es decir sobre `work/datos-cliente`. Para traer la ventana al
+     nueva SIN `HONDANA_DATA_DIR`, es decir sobre `work/datos-cliente`. Para traer la ventana al
      frente usar `(New-Object -ComObject WScript.Shell).AppActivate(<pid>)`.
    Texto original del pendiente: revisar a ojo en la ventana real: el tema claro y la doble página solo se comprobaron con
    pruebas automáticas. Faltan además el menú contextual de la biblioteca, Novedades tras
@@ -278,7 +280,7 @@ Sin revisar en la ventana: botón de verificación, filtros de tres estados, fle
   `work/codigo` y `runpy` sobre `desktop.server --bundle Final\runtime\suwayomi --data <perfil>`.
   Mantén abierto el stdin: el puente se cierra cuando stdin llega a EOF. Ojo: un cambio de `#hash`
   no recarga la página, usa `location.reload()`.
-- La candidata se lanza con `YOMU_DATA_DIR=<perfil>` y `work\candidata-v020\Yomu.exe`.
+- La candidata se lanza con `HONDANA_DATA_DIR=<perfil>` y `work\candidata-v020\Hondana.exe`.
 - Esquema GraphQL verificado: `MangaType` (inLibrary, unreadCount, downloadCount, categories,
   meta), `ChapterType` (isRead, isBookmarked, lastPageRead, lastReadAt, fetchedAt), mutaciones
   updateManga, updateChapters, updateMangaCategories, createCategory, updateCategoryOrder,

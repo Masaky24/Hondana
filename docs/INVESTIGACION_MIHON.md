@@ -1,17 +1,17 @@
-# Yomu — Investigación comparativa y propuesta de mejoras
+# Hondana — Investigación comparativa y propuesta de mejoras
 
 **Plataforma objetivo:** Windows 10 x64.  
 **Referencia:** repositorio público de [Mihon, rama `main`](https://github.com/mihonapp/mihon/tree/main).  
 **Motor analizado:** Suwayomi Server v2.4.2373, revisión 2373.  
 **Alcance:** investigación y recomendaciones, sin implementación.
 
-He revisado los cinco archivos solicitados, el código público disponible de Mihon, su documentación oficial y las clases GraphQL del propio `Suwayomi-Server.jar` incluido en la entrega de Yomu.
+He revisado los cinco archivos solicitados, el código público disponible de Mihon, su documentación oficial y las clases GraphQL del propio `Suwayomi-Server.jar` incluido en la entrega de Hondana.
 
 No he modificado archivos, clonado repositorios, iniciado el servidor ni utilizado la biblioteca personal.
 
 ## 1. Conclusión general
 
-**Yomu ya tiene una base considerablemente más completa de lo que su denominación de cliente provisional sugiere.** El principal problema actual es que varias capacidades del motor todavía no están aprovechadas por la interfaz.
+**Hondana ya tiene una base considerablemente más completa de lo que su denominación de cliente provisional sugiere.** El principal problema actual es que varias capacidades del motor todavía no están aprovechadas por la interfaz.
 
 La prioridad debería ser conseguir que resulte fiable como lector personal de uso diario, incluso con una biblioteca grande, muchos capítulos descargados y sesiones prolongadas de lectura.
 
@@ -32,7 +32,7 @@ Mis principales recomendaciones son:
 
 ## 2.1. Resumen de cobertura
 
-| Funcionalidad | Mihon | Yomu actual | Estado |
+| Funcionalidad | Mihon | Hondana actual | Estado |
 |---|---|---|---|
 | Biblioteca por categorías | Sí | Sí | 🟢 |
 | Ordenamiento de biblioteca | Amplio | 6 criterios | 🟡 |
@@ -97,7 +97,7 @@ Su actualización inteligente considera, entre otras condiciones:
 
 Fuentes: [LibraryPreferences.kt](https://github.com/mihonapp/mihon/blob/main/domain/src/main/java/tachiyomi/domain/library/service/LibraryPreferences.kt), [LibraryUpdateWorker.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateWorker.kt) y [documentación de biblioteca](https://mihon.app/docs/faq/library).
 
-### Situación de Yomu
+### Situación de Hondana
 
 La base ya existe.
 
@@ -142,7 +142,7 @@ El cargador de páginas administra las solicitudes conforme avanza la lectura, m
 
 Fuentes: [ReaderViewModel.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt), [HttpPageLoader.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt) y [guía oficial del lector](https://mihon.app/docs/guides/reader-settings).
 
-### Situación de Yomu
+### Situación de Hondana
 
 Es una de las partes más avanzadas del proyecto.
 
@@ -177,7 +177,7 @@ También dispone de políticas para eliminar capítulos después de leerlos, inc
 
 Fuentes: [Downloader.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt) y [ReaderViewModel.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt).
 
-Yomu ya proporciona:
+Hondana ya proporciona:
 
 - Descarga individual y múltiple.
 - Cola con progreso.
@@ -200,7 +200,7 @@ También trata el historial como información que puede formar parte de un respa
 
 Fuentes: [preguntas frecuentes de biblioteca](https://mihon.app/docs/faq/library), [registro de cambios](https://mihon.app/changelogs/) y [respaldos](https://mihon.app/docs/guides/backups).
 
-Yomu ya dispone de agrupación por fecha, búsqueda en el historial, reanudación y descarga directa desde novedades.
+Hondana ya dispone de agrupación por fecha, búsqueda en el historial, reanudación y descarga directa desde novedades.
 
 Sin embargo, encontré límites internos que afectan considerablemente a ambas secciones.
 
@@ -313,7 +313,7 @@ La biblioteca está concebida como una colección persistente sobre la que se ap
 
 Fuente: [LibraryPreferences.kt](https://github.com/mihonapp/mihon/blob/main/domain/src/main/java/tachiyomi/domain/library/service/LibraryPreferences.kt).
 
-### Problema de Yomu
+### Problema de Hondana
 
 Actualmente se solicitan colecciones completas para la biblioteca y los capítulos descargados.
 
@@ -366,7 +366,7 @@ Fuente: [Backups](https://mihon.app/docs/guides/backups).
 
 ### Qué falta
 
-Yomu mantiene los datos fuera de la entrega, lo cual facilita actualizar el programa, pero todavía no ofrece un sistema de recuperación accesible al usuario.
+Hondana mantiene los datos fuera de la entrega, lo cual facilita actualizar el programa, pero todavía no ofrece un sistema de recuperación accesible al usuario.
 
 ### Adaptación propuesta para PC
 
@@ -388,7 +388,7 @@ Separaría tres conjuntos de información:
 | Conjunto | Contenido |
 |---|---|
 | Biblioteca | Series, categorías, progreso, marcadores e historial |
-| Configuración de Yomu | Preferencias de lector, interfaz y organización |
+| Configuración de Hondana | Preferencias de lector, interfaz y organización |
 | Contenido local | CBZ, ZIP, importaciones y descargas |
 
 ### Suwayomi
@@ -433,7 +433,7 @@ Fuente: [LibraryPreferences.kt](https://github.com/mihonapp/mihon/blob/main/doma
 
 ### Qué falta
 
-Yomu dispone de cuatro filtros booleanos. Tampoco resulta fácil construir una vista que excluya varias características simultáneamente.
+Hondana dispone de cuatro filtros booleanos. Tampoco resulta fácil construir una vista que excluya varias características simultáneamente.
 
 ### Adaptación propuesta para PC
 
@@ -493,7 +493,7 @@ Fuentes: [LibraryUpdateWorker.kt](https://github.com/mihonapp/mihon/blob/main/ap
 
 ### Qué falta
 
-Yomu ya permite configurar intervalos y tres exclusiones principales. Sin embargo, `update_library()` envía actualmente una entrada vacía a `updateLibrary`.
+Hondana ya permite configurar intervalos y tres exclusiones principales. Sin embargo, `update_library()` envía actualmente una entrada vacía a `updateLibrary`.
 
 ### Adaptación propuesta para PC
 
@@ -513,7 +513,7 @@ El informe debería distinguir:
 - Fuentes con errores.
 - Hora de finalización.
 
-Para Windows añadiría opciones relacionadas con conexiones de uso medido, suspensión del equipo y ejecución al iniciar Yomu.
+Para Windows añadiría opciones relacionadas con conexiones de uso medido, suspensión del equipo y ejecución al iniciar Hondana.
 
 No mantendría el servidor funcionando permanentemente en segundo plano sin que el usuario lo haya elegido.
 
@@ -553,7 +553,7 @@ Fuentes: [ReaderViewModel.kt](https://github.com/mihonapp/mihon/blob/main/app/sr
 
 ### Qué falta
 
-En `app.js:666-677`, Yomu recupera `yomu.lector` y conserva el modo de lectura. Al modificarlo, guarda un objeto que contiene únicamente ese modo.
+En `app.js:666-677`, Hondana recupera `yomu.lector` y conserva el modo de lectura. Al modificarlo, guarda un objeto que contiene únicamente ese modo.
 
 Las demás preferencias del lector siguen siendo generales.
 
@@ -613,7 +613,7 @@ Fuente: [Reader settings](https://mihon.app/docs/guides/reader-settings).
 
 ### Qué falta
 
-Yomu administra el tamaño de las páginas, pero no encontré procesamiento para distinguir los márgenes vacíos del contenido real.
+Hondana administra el tamaño de las páginas, pero no encontré procesamiento para distinguir los márgenes vacíos del contenido real.
 
 ### Adaptación propuesta para PC
 
@@ -664,7 +664,7 @@ Fuentes: [HttpPageLoader.kt](https://github.com/mihonapp/mihon/blob/main/app/src
 
 ### Qué falta
 
-Yomu ya realiza una precarga útil.
+Hondana ya realiza una precarga útil.
 
 En `reader.js:263-269` se anticipan entre una y ocho páginas y se conserva una anterior.
 
@@ -711,7 +711,7 @@ Fuente: [Reader settings](https://mihon.app/docs/guides/reader-settings).
 
 ### Qué falta
 
-Yomu tiene zonas predeterminadas e inversión, pero no permite elegir libremente la distribución.
+Hondana tiene zonas predeterminadas e inversión, pero no permite elegir libremente la distribución.
 
 Asimismo, en `reader.js:119-154`, la navegación utiliza la lista de capítulos ordenada por `sourceOrder` y obtiene el capítulo vecino mediante su posición.
 
@@ -770,7 +770,7 @@ Fuente: [Downloader.kt](https://github.com/mihonapp/mihon/blob/main/app/src/main
 
 ### Qué falta
 
-La cola de Yomu permite controlar el proceso general y retirar capítulos, pero no expone todas las operaciones de prioridad disponibles en el motor.
+La cola de Hondana permite controlar el proceso general y retirar capítulos, pero no expone todas las operaciones de prioridad disponibles en el motor.
 
 ### Adaptación propuesta para PC
 
@@ -824,7 +824,7 @@ Fuente: [ReaderViewModel.kt](https://github.com/mihonapp/mihon/blob/main/app/src
 
 ### Qué falta
 
-Yomu permite eliminar descargas manualmente, pero carece de políticas de conservación y una vista detallada del espacio ocupado.
+Hondana permite eliminar descargas manualmente, pero carece de políticas de conservación y una vista detallada del espacio ocupado.
 
 ### Adaptación propuesta para PC
 
@@ -862,7 +862,7 @@ Protegería siempre, de forma predeterminada:
 - `setGlobalMeta`
 - `setMangaMeta`
 
-El motor ya permite realizar el borrado. La política de selección y protección debe desarrollarse en Yomu.
+El motor ya permite realizar el borrado. La política de selección y protección debe desarrollarse en Hondana.
 
 ### Riesgo principal
 
@@ -882,7 +882,7 @@ Fuentes: [Library FAQ](https://mihon.app/docs/faq/library), [Backups](https://mi
 
 ### Qué falta
 
-Además de los límites de 150 y 250 resultados, Yomu ofrece pocas posibilidades de gestionar o inspeccionar estas listas.
+Además de los límites de 150 y 250 resultados, Hondana ofrece pocas posibilidades de gestionar o inspeccionar estas listas.
 
 ### Adaptación propuesta para PC
 
@@ -942,7 +942,7 @@ Fuentes: [Getting started](https://mihon.app/docs/guides/getting-started) y [reg
 
 ### Qué falta
 
-Yomu ya realiza búsqueda global concurrente.
+Hondana ya realiza búsqueda global concurrente.
 
 En `app.js:1404-1447` utiliza tres trabajadores y muestra hasta veinte resultados de la primera página de cada fuente, además del acceso a la búsqueda completa.
 
@@ -996,7 +996,7 @@ Fuente: [Reader settings](https://mihon.app/docs/guides/reader-settings).
 
 ### Qué falta
 
-Yomu ya ofrece buenos atajos y pantalla completa, pero puede aprovechar considerablemente mejor un entorno de escritorio.
+Hondana ya ofrece buenos atajos y pantalla completa, pero puede aprovechar considerablemente mejor un entorno de escritorio.
 
 La documentación actual establece que una sola instancia puede utilizar la biblioteca simultáneamente.
 
@@ -1055,7 +1055,7 @@ La implementación corresponde a C# WinForms, WebView2 y la coordinación de est
 
 Dos ventanas pueden intentar modificar simultáneamente el progreso de una serie. Conviene mantener un único responsable de escritura por sesión de lectura.
 
-**Esta sería una de las principales características diferenciadoras de Yomu para PC.**
+**Esta sería una de las principales características diferenciadoras de Hondana para PC.**
 
 ---
 
@@ -1112,7 +1112,7 @@ Se puede construir mediante:
 - `updateMangaCategories`
 - `setMangaMeta`
 
-La correspondencia entre capítulos y recuperación ante errores corresponde a Yomu.
+La correspondencia entre capítulos y recuperación ante errores corresponde a Hondana.
 
 ### Riesgo principal
 
@@ -1134,7 +1134,7 @@ Fuente: [Tracking](https://mihon.app/docs/guides/tracking).
 
 ### Qué falta
 
-Yomu no presenta una interfaz de rastreadores, aunque el motor contiene consultas y mutaciones especializadas.
+Hondana no presenta una interfaz de rastreadores, aunque el motor contiene consultas y mutaciones especializadas.
 
 ### Adaptación propuesta para PC
 
@@ -1236,7 +1236,7 @@ Lo corregiría mediante un indicador discreto de error y un mecanismo de reinten
 
 ---
 
-# 6. Qué conservaría del diseño actual de Yomu
+# 6. Qué conservaría del diseño actual de Hondana
 
 Hay decisiones del proyecto que considero acertadas y que deberían mantenerse durante la evolución.
 
@@ -1350,7 +1350,7 @@ Estas pruebas son propuestas de aceptación. No las he ejecutado durante esta in
 
 - [Repositorio oficial](https://github.com/Suwayomi/Suwayomi-Server).
 - [Versión v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373).
-- Inspección local del manifiesto y de las clases GraphQL del JAR distribuido con Yomu.
+- Inspección local del manifiesto y de las clases GraphQL del JAR distribuido con Hondana.
 
 ### Archivos locales revisados
 
@@ -1366,7 +1366,7 @@ Estas pruebas son propuestas de aceptación. No las he ejecutado durante esta in
 
 ## Recomendación final
 
-Si tuviera que elegir únicamente cinco mejoras para la próxima entrega de Yomu, escogería:
+Si tuviera que elegir únicamente cinco mejoras para la próxima entrega de Hondana, escogería:
 
 1. **Paginación real de biblioteca, descargas e historial.**
 2. **Respaldos y restauración comprobados.**
@@ -1376,4 +1376,4 @@ Si tuviera que elegir únicamente cinco mejoras para la próxima entrega de Yomu
 
 Las cuatro primeras resolverían necesidades fundamentales de un lector personal. La quinta le daría una ventaja especialmente importante en Windows.
 
-La arquitectura actual tiene capacidad suficiente para desarrollarlas. El mayor trabajo pendiente está en aprovechar correctamente el motor, proteger los datos personales y construir una experiencia de lectura propia de escritorio, manteniendo la identidad independiente y la licencia MPL 2.0 de Yomu.
+La arquitectura actual tiene capacidad suficiente para desarrollarlas. El mayor trabajo pendiente está en aprovechar correctamente el motor, proteger los datos personales y construir una experiencia de lectura propia de escritorio, manteniendo la identidad independiente y la licencia MPL 2.0 de Hondana.

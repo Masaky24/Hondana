@@ -92,16 +92,16 @@ $desktop = Join-Path $target 'desktop'
 $classes = Join-Path $desktop 'jvm-classes'
 [IO.Directory]::CreateDirectory($classes) | Out-Null
 $java = Join-Path $runtime 'jre\bin\java.exe'
-& $java -jar $ecj -17 -encoding UTF-8 -proc:none -d $classes (Join-Path $root 'desktop\YomuEngine.java')
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $classes 'YomuEngine.class'))) {
+& $java -jar $ecj -17 -encoding UTF-8 -proc:none -d $classes (Join-Path $root 'desktop\HondanaEngine.java')
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $classes 'HondanaEngine.class'))) {
     throw 'Fallo la compilacion del lanzador Java.'
 }
 
-$metadata = Join-Path ([IO.Path]::GetTempPath()) ("yomu-version-$([guid]::NewGuid().ToString('N')).cs")
+$metadata = Join-Path ([IO.Path]::GetTempPath()) ("hondana-version-$([guid]::NewGuid().ToString('N')).cs")
 @"
 using System.Reflection;
-[assembly: AssemblyTitle("Yomu")]
-[assembly: AssemblyProduct("Yomu")]
+[assembly: AssemblyTitle("Hondana")]
+[assembly: AssemblyProduct("Hondana")]
 [assembly: AssemblyVersion("0.0.2.0")]
 [assembly: AssemblyFileVersion("0.0.2.0")]
 [assembly: AssemblyInformationalVersion("$product")]
@@ -111,7 +111,7 @@ $icon = Join-Path ([IO.Path]::GetDirectoryName($target)) ("icon-$([guid]::NewGui
 & (Join-Path $pythonDir 'python.exe') -I -X utf8 (Join-Path $root 'tools\make_icon.py') --ico $icon
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $icon)) { throw 'Fallo la generacion del icono.' }
 $compileArgs = @(
-    '/nologo','/target:winexe','/platform:x64','/codepage:65001',"/out:$target\Yomu.exe","/win32icon:$icon",
+    '/nologo','/target:winexe','/platform:x64','/codepage:65001',"/out:$target\Hondana.exe","/win32icon:$icon",
     '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',
     "/reference:$target\Microsoft.Web.WebView2.Core.dll","/reference:$target\Microsoft.Web.WebView2.WinForms.dll",
     (Join-Path $root 'desktop\ReaderWindow.cs'),(Join-Path $root 'desktop\FolderPicker.cs'),$metadata

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Regression for the v0.2 interface: local source -> details -> reader modes -> history.
-// Run against a built package: set YOMU_TEST_PACKAGE to the candidate folder.
+// Run against a built package: set HONDANA_TEST_PACKAGE to the candidate folder.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -40,8 +40,8 @@ async function run() {
     assert.equal(badId.status, 400);
 
     browser = await chromium.launch({
-      executablePath: process.env.YOMU_TEST_BROWSER,
-      channel: process.env.YOMU_TEST_BROWSER ? undefined : "msedge",
+      executablePath: process.env.HONDANA_TEST_BROWSER,
+      channel: process.env.HONDANA_TEST_BROWSER ? undefined : "msedge",
       headless: true,
     });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

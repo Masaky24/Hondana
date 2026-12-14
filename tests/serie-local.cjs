@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Imports a real folder of chapter archives as one local series and checks what Suwayomi sees.
-// Needs YOMU_TEST_SERIES=<folder with .cbz files>. The folder is only read.
+// Needs HONDANA_TEST_SERIES=<folder with .cbz files>. The folder is only read.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { newProfile, request, bridge } = require("./support.cjs");
 
-const folder = process.env.YOMU_TEST_SERIES;
-if (!folder || !fs.existsSync(folder)) { console.log("SKIP: define YOMU_TEST_SERIES"); process.exit(0); }
+const folder = process.env.HONDANA_TEST_SERIES;
+if (!folder || !fs.existsSync(folder)) { console.log("SKIP: define HONDANA_TEST_SERIES"); process.exit(0); }
 
 async function ok(promise, what) {
   const reply = await promise;

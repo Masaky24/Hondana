@@ -1,14 +1,14 @@
-# Yomu — Especificación maestra inicial
+# Hondana — Especificación maestra inicial
 
 **Versión del documento:** 0.1.0  
 **Fecha:** 23 de noviembre de 2026  
 **Estado:** planificación previa al desarrollo  
-**Repositorio:** `yomu` (público)  
-**Ejecutable previsto:** `Yomu.exe`
+**Repositorio:** `hondana` (público)  
+**Ejecutable previsto:** `Hondana.exe`
 
 ## 1. Identidad y propósito
 
-Yomu es un lector de manga independiente para Windows, inspirado en Tachiyomi y Mihon, que utilizará Suwayomi como motor local de acceso a fuentes y gestión de contenidos. El nombre expresa conceptualmente la idea de «leer Mihon» desde el escritorio; no pretende ser una traducción literal del japonés.
+Hondana es un lector de manga independiente para Windows, inspirado en Tachiyomi y Mihon, que utilizará Suwayomi como motor local de acceso a fuentes y gestión de contenidos. El nombre expresa conceptualmente la idea de «leer Mihon» desde el escritorio; no pretende ser una traducción literal del japonés.
 
 El objetivo es reproducir las funcionalidades esenciales de lectura de Mihon en una aplicación de escritorio propia, sin depender de Android, emuladores ni de un teléfono encendido. No se pretende copiar su interfaz ni presentar el proyecto como un cliente oficial.
 
@@ -45,12 +45,12 @@ La independencia del teléfono es un requisito, no una mejora opcional. Las fuen
 
 Antes de incorporar código o binarios, comprobar las licencias y condiciones de la versión concreta. Fijar versiones verificadas y documentar procedencia, modificaciones y dependencias. No asumir que las licencias de todos los componentes son iguales. No copiar repositorios completos sin necesidad.
 
-Yomu no está afiliado oficialmente a Mihon, Tachiyomi ni Suwayomi. El repositorio deberá incluir atribuciones y avisos de terceros (`THIRD_PARTY_NOTICES.md`, o equivalente), conservar avisos originales y cumplir las obligaciones de cada licencia. La licencia del código propio se decidirá antes de una eventual publicación. Los derechos sobre código y los derechos sobre contenidos son independientes. Usar fuentes y contenidos para los que se tenga autorización; no incorporar mecanismos para eludir controles de acceso.
+Hondana no está afiliado oficialmente a Mihon, Tachiyomi ni Suwayomi. El repositorio deberá incluir atribuciones y avisos de terceros (`THIRD_PARTY_NOTICES.md`, o equivalente), conservar avisos originales y cumplir las obligaciones de cada licencia. La licencia del código propio se decidirá antes de una eventual publicación. Los derechos sobre código y los derechos sobre contenidos son independientes. Usar fuentes y contenidos para los que se tenga autorización; no incorporar mecanismos para eludir controles de acceso.
 
 ## 4. Arquitectura propuesta
 
 ```text
-Yomu.exe — cliente Windows
+Hondana.exe — cliente Windows
         |
         | API GraphQL / HTTP local
         v
@@ -210,7 +210,7 @@ Estimaciones orientativas previas al desarrollo, no resultados medidos:
 
 ## 11. Repositorio y flujo de trabajo
 
-Crear `yomu` como repositorio privado e independiente, no como fork automático. Inicializar documentación mínima, `.gitignore` adecuado y rama `main`. El presente documento será la especificación inicial de referencia (`docs/ESPECIFICACION.md` o ruta equivalente).
+Crear `hondana` como repositorio privado e independiente, no como fork automático. Inicializar documentación mínima, `.gitignore` adecuado y rama `main`. El presente documento será la especificación inicial de referencia (`docs/ESPECIFICACION.md` o ruta equivalente).
 
 No guardar credenciales, tokens, respaldos de Mihon reales, descargas, bases de datos personales, cachés, binarios de terceros ni compilaciones en Git. Registrar dependencias y versiones para reproducibilidad. Antes de reutilizar componentes, comprobar licencia y procedencia. Conservar avisos de terceros.
 

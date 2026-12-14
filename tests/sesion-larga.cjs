@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Long webtoon session: random jumps across a 40-page chapter must keep the number of
-// images in the DOM bounded and never raise page errors. Minutes: YOMU_TEST_LONG_MINUTES.
+// images in the DOM bounded and never raise page errors. Minutes: HONDANA_TEST_LONG_MINUTES.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -28,8 +28,8 @@ async function run() {
   try {
     const base = await owned.ready;
     assert.ok(base);
-    browser = await chromium.launch({ executablePath:process.env.YOMU_TEST_BROWSER,
-      channel:process.env.YOMU_TEST_BROWSER ? undefined : "msedge", headless:true });
+    browser = await chromium.launch({ executablePath:process.env.HONDANA_TEST_BROWSER,
+      channel:process.env.HONDANA_TEST_BROWSER ? undefined : "msedge", headless:true });
     const page = await browser.newPage({ viewport:{ width:1200, height:760 } });
     page.setDefaultTimeout(20000);
     const errors = [];
@@ -44,7 +44,7 @@ async function run() {
     await page.locator(".strip-frame").nth(count - 1).waitFor({ state:"attached" });
 
     const start = Date.now();
-    const minutes = Number(process.env.YOMU_TEST_LONG_MINUTES || 5);
+    const minutes = Number(process.env.HONDANA_TEST_LONG_MINUTES || 5);
     let turns = 0;
     let maximumActive = 0;
     do {

@@ -10,7 +10,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require("playwright-core");
 
 const { app: final } = require("./support.cjs");
-const scratch = path.resolve(process.env.YOMU_TEST_SCRATCH || path.join(__dirname, "..", "..", "pruebas"));
+const scratch = path.resolve(process.env.HONDANA_TEST_SCRATCH || path.join(__dirname, "..", "..", "pruebas"));
 fs.mkdirSync(scratch, { recursive: true });
 const folder = fs.mkdtempSync(path.join(scratch, "ventana-"));
 const profile = path.join(folder, "perfil");
@@ -80,9 +80,9 @@ async function discover(port, native) {
 async function run() {
   const port = await availablePort();
   const start = performance.now();
-  const native = spawn(path.join(final, "Yomu.exe"), [], {
+  const native = spawn(path.join(final, "Hondana.exe"), [], {
     cwd: final, stdio:"ignore",
-    env: { ...process.env, YOMU_DATA_DIR: profile,
+    env: { ...process.env, HONDANA_DATA_DIR: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port },
   });
   const closed = once(native, "exit");

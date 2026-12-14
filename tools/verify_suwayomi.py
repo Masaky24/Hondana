@@ -21,7 +21,7 @@ from ctypes import wintypes
 
 ENGINE_VERSION = "v2.4.2373"
 HOST = "127.0.0.1"
-TITLE = "Yomu Mihon prueba local"
+TITLE = "Hondana Mihon prueba local"
 PAGE_COUNT = 3
 
 

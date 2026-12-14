@@ -5,8 +5,8 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
 
-const app = path.resolve(process.env.YOMU_TEST_PACKAGE || path.join(__dirname, "..", "..", "..", "Final"));
-const scratch = path.resolve(process.env.YOMU_TEST_SCRATCH || path.join(__dirname, "..", "..", "pruebas"));
+const app = path.resolve(process.env.HONDANA_TEST_PACKAGE || path.join(__dirname, "..", "..", "..", "Final"));
+const scratch = path.resolve(process.env.HONDANA_TEST_SCRATCH || path.join(__dirname, "..", "..", "pruebas"));
 const python = path.join(app, "python", "python.exe");
 const motor = path.join(app, "runtime", "suwayomi");
 

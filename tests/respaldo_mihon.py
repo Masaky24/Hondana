@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 """Integration test. Build a .tachibk shaped like Mihon's (fields of mihon BackupManga/Chapter/Category/History,
-including ones Suwayomi does not know) and restore it through the Yomu bridge classes.
+including ones Suwayomi does not know) and restore it through the Hondana bridge classes.
 Written from Mihon's backup models; a real phone backup is still the final check.
-Run: set YOMU_TEST_PACKAGE=<package>; <package>\\python\\python.exe -X utf8 -B tests/respaldo_mihon.py"""
+Run: set HONDANA_TEST_PACKAGE=<package>; <package>\\python\\python.exe -X utf8 -B tests/respaldo_mihon.py"""
 import gzip, sys, time
 from pathlib import Path
 from threading import Event
@@ -49,7 +49,7 @@ from desktop.server import ReaderApi
 from desktop.backup import Backups
 
 def main():
-    pkg = Path(os.environ.get("YOMU_TEST_PACKAGE") or sys.argv[1])
+    pkg = Path(os.environ.get("HONDANA_TEST_PACKAGE") or sys.argv[1])
     prof = Path(tempfile.mkdtemp(prefix="respaldo-mihon-", dir=pkg.parent / "pruebas" if (pkg.parent / "pruebas").is_dir() else None))
     try:
         with Engine(pkg / "runtime" / "suwayomi", prof) as engine:

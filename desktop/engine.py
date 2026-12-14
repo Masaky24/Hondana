@@ -51,7 +51,7 @@ class Engine:
         except OSError as error:
             self.lock.close()
             self.lock = None
-            raise RuntimeError("Yomu ya está usando esta biblioteca.") from error
+            raise RuntimeError("Hondana ya está usando esta biblioteca.") from error
         return self
 
     def start(self, cancel=None):
@@ -62,7 +62,7 @@ class Engine:
         if not java.is_file() or not jar.is_file():
             raise RuntimeError("Falta el paquete x64 de Suwayomi Server.")
         launcher = Path(__file__).with_name("jvm-classes")
-        if not (launcher / "YomuEngine.class").is_file():
+        if not (launcher / "HondanaEngine.class").is_file():
             raise RuntimeError("Falta el iniciador de Suwayomi. Reinstala el cliente.")
         temp_dir = self.data_dir / "tmp"
         temp_dir.mkdir(exist_ok=True)
@@ -80,7 +80,7 @@ class Engine:
         }
         args = [java, f"-Djava.io.tmpdir={temp_dir}"]
         args.extend(f"-D{prefix}{setting}={value}" for setting, value in settings.items())
-        args.extend(("-cp", os.pathsep.join((str(launcher), str(jar))), "YomuEngine"))
+        args.extend(("-cp", os.pathsep.join((str(launcher), str(jar))), "HondanaEngine"))
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = subprocess.SW_HIDE

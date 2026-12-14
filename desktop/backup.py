@@ -35,7 +35,7 @@ class Backups:
         self.pending = {}
 
     # ----- create ---------------------------------------------------------
-    def save_to(self, folder, prefix="Yomu"):
+    def save_to(self, folder, prefix="Hondana"):
         url = self.engine.graphql("mutation ($input: CreateBackupInput!) { createBackup(input: $input) { url } }",
                                   {"input": {"flags": ALL_FLAGS}}, timeout=300)["createBackup"]["url"]
         if not re.fullmatch(r"/api/graphql/files/backup/[A-Za-z0-9_-]{8,128}\.tachibk", url):
@@ -75,7 +75,7 @@ class Backups:
                 if NAME.fullmatch(path.name) and path.is_file():
                     stat = path.stat()
                     files.append({"name": path.name, "size": stat.st_size, "modified": int(stat.st_mtime * 1000),
-                                  "auto": ".auto_" in path.name, "safety": path.name.startswith("yomu-antes-de-restaurar")})
+                                  "auto": ".auto_" in path.name, "safety": path.name.startswith(("hondana-antes-de-restaurar", "yomu-antes-de-restaurar"))})
         files.sort(key=lambda row: row["modified"], reverse=True)
         return {"folder": str(self.folder), "files": files[:200]}
 
@@ -93,7 +93,7 @@ class Backups:
     def upload(self, query, data, timeout=120):
         """GraphQL multipart request (the engine's Upload scalar)."""
         check_backup(data)
-        boundary = "yomu" + secrets.token_hex(12)
+        boundary = "hondana" + secrets.token_hex(12)
         # The engine only maps files onto top-level variables, so queries take `$backup`.
         operations = json.dumps({"query": query, "variables": {"backup": None}})
         parts = [
@@ -134,7 +134,7 @@ class Backups:
     def restore(self, data):
         check_backup(data)
         before = {row["id"] for row in self.categories()}
-        safety = self.save_to(self.folder, prefix="yomu-antes-de-restaurar")
+        safety = self.save_to(self.folder, prefix="hondana-antes-de-restaurar")
         result = self.upload("""mutation ($backup: Upload!) { restoreBackup(input: {backup: $backup}) {
             id status { """ + STATUS + """ } } }""", data, timeout=300)["restoreBackup"]
         self.pending[result["id"]] = before

@@ -1,8 +1,8 @@
-"""Yomu logo: one geometry, written as SVG (UI) and rendered to a Windows .ico (build).
+"""Hondana logo: one geometry, written as SVG (UI) and rendered to a Windows .ico (build).
 
 Usage:
   python make_icon.py --svg desktop/ui/icon.svg
-  python make_icon.py --ico <target>/Yomu.ico    (needs Pillow)
+  python make_icon.py --ico <target>/Hondana.ico    (needs Pillow)
 """
 import argparse
 

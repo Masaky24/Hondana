@@ -7,7 +7,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { python, newProfile, request, bridge } = require("./support.cjs");
 
-const TITLES = Number(process.env.YOMU_TEST_TITLES || 230);
+const TITLES = Number(process.env.HONDANA_TEST_TITLES || 230);
 const READ = 75;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
