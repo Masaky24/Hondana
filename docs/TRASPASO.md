@@ -202,7 +202,12 @@ Hecho en esta ronda (commits c2bd6c5 a 7818393):
 11. Cola de descargas con subir/bajar (`reorderChapterDownload`) y ajuste «Borrar al terminar de leer»
     (borra al cambiar de capítulo o cerrar el lector).
 
-Queda: recorte de bordes, preferencias completas por serie, migración entre fuentes, rastreadores.
+Hecho después (14/12/2026, sin publicar como versión): recorte de bordes (`findBorders`/`cropPage` en
+`reader.js`, páginas recortadas como `blob:`, CSP `img-src ... blob:`), ajustes propios por título
+(`yomu.lector` = `{mode, ajustes}`, claves en `SERIES_KEYS`), saltar capítulos filtrados (`chapterPasses`
+en `app.js`, ajuste `skipFiltered`) y distribuciones de zonas (`tapZone`, ajuste `tapLayout`).
+Pruebas nuevas: `recorte-bordes.cjs`, `ajustes-por-serie.cjs`.
+Queda: migración entre fuentes, rastreadores.
 Sin revisar en la ventana: botón de verificación, filtros de tres estados, flechas de la cola.
 
 ## Publicación (14/12/2026)
