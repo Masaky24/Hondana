@@ -124,6 +124,13 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   numerados del 1 al 222, abrir la ficha 2,8 s, capítulo 222 con 53 páginas en 0,3 s. Hay
   capítulos repetidos con y sin tilde («Capitulo 188» y «Capítulo 188»): Suwayomi muestra ambos.
 
+- Carátulas (14/12/2026): Suwayomi sirve las carátulas en caché con `Content-Type: image/jpg`
+  (no estándar) y el puente las rechazaba con 502, así que una carátula que había cargado fallaba
+  al volver a pedirla (quedaba la tarjeta gris con el título). El puente ahora decide el tipo por
+  los primeros bytes (`image_kind`) también para páginas e íconos, y la interfaz reintenta una
+  vez a los 2,5 s. Medido con `tests/caratulas.cjs`: 64 de 64 desde la caché en 15–45 ms; en frío
+  de una en una ≤0,9 s, en paralelo hasta ~4 s en LectorTMO (lentitud de la fuente).
+
 ## Pendientes, por orden
 
 1. HECHO: procesos y cierre verificados.

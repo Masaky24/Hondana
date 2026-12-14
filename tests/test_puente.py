@@ -105,5 +105,19 @@ class StrictInputTests(unittest.TestCase):
         self.assertEqual(len(api.engine.calls), 1, "No debe llegar a la mutación")
 
 
+class ImageKindTests(unittest.TestCase):
+    def test_type_comes_from_the_bytes(self):
+        import io
+        cases = {b"\xff\xd8\xff\xe0rest": "image/jpeg", b"\x89PNG\r\n\x1a\nrest": "image/png",
+                 b"GIF89a....": "image/gif", b"RIFF\x00\x00\x00\x00WEBPVP8 ": "image/webp",
+                 b"\x00\x00\x00\x1cftypavif": "image/avif", b"BM\x00\x00": "image/bmp",
+                 b"<html>": None, b"": None, b"%PDF-1.7": None}
+        for head, kind in cases.items():
+            with self.subTest(head=head):
+                self.assertEqual(server.image_kind(head), kind)
+        stream = server._Prefixed(b"abc", io.BytesIO(b"defgh"))
+        self.assertEqual(stream.read(2) + stream.read(4) + stream.read(), b"abcdefgh")
+
+
 if __name__ == "__main__":
     unittest.main()

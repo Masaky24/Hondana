@@ -6,6 +6,7 @@ Importante: el Python embebido limita `sys.path` con su archivo `._pth`, así qu
 
 - `funciones.cjs`: necesita Internet; usa solo Pepper&Carrot. Cubre biblioteca, categorías, progreso, historial, marcadores, ajustes, ajustes del motor, actualización de la biblioteca, persistencia, descarga fallida sin red y desinstalar y reinstalar una extensión.
 - `serie-local.cjs`: con `YOMU_TEST_SERIES=<carpeta de CBZ>`, importa la carpeta como una serie en un perfil temporal y comprueba que Suwayomi vea un solo título con todos sus capítulos numerados. Deja el perfil en `work/pruebas/serie-*`, que ocupa lo mismo que la carpeta.
+- `caratulas.cjs`: con `YOMU_TEST_EXTENSIONS=<paquetes>`, instala esas extensiones en un perfil temporal y mide cada carátula (de una en una, en paralelo y desde la caché). Necesita Internet y escribe un JSON en `YOMU_TEST_REPORT`. Los `fetch failed` en paralelo vienen de Node, que mantiene conexiones abiertas y llega al límite de 16 del puente; el navegador de la app usa como máximo 6.
 - `test_puente.py`: validación de ids, listas, metadatos por título, límite de ajustes y mapeo de errores.
 - `modos-lector.cjs`: recorrido por fuente local, ficha y lector. Cubre der→izq, doble página, webtoon, historial, tema claro, Origin ajeno (404), id fuera de rango (400) y cierre limpio.
 - `sesion-larga.cjs`: saltos en una tira de 40 páginas. Comprueba que el documento no acumule más de 8 imágenes.

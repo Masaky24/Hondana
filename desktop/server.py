@@ -32,6 +32,39 @@ ASSETS = {
     "icon.svg": ("icon.svg", "image/svg+xml"),
 }
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"}
+
+
+def image_kind(head):
+    """Image type from the first bytes. Suwayomi labels cached covers "image/jpg" and some sources
+    lie about the type, so the bytes decide; anything that is not a known image is refused."""
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    if head[4:8] == b"ftyp" and head[8:12] in (b"avif", b"avis"):
+        return "image/avif"
+    if head[:2] == b"BM":
+        return "image/bmp"
+    return None
+
+
+class _Prefixed:
+    """A readable stream that first returns bytes already read from the real one."""
+    def __init__(self, head, rest):
+        self.head, self.rest = head, rest
+
+    def read(self, size=-1):
+        if self.head:
+            if size is None or size < 0:
+                data, self.head = self.head + self.rest.read(), b""
+                return data
+            data, self.head = self.head[:size], self.head[size:]
+            return data
+        return self.rest.read(size)
 MAX_IMAGE = 32 * 1024 * 1024
 MAX_JSON_BODY = 64 * 1024
 KEIYOUSHI = "https://github.com/keiyoushi/extensions/raw/repo/index.pb"
@@ -646,17 +679,21 @@ class ReaderApi:
         try:
             connection.request("GET", path)
             response = connection.getresponse()
-            kind = response.headers.get_content_type()
-            if response.status != 200 or kind not in IMAGE_TYPES:
+            if response.status != 200:
                 raise RuntimeError("El motor no devolvió una imagen compatible.")
             length = response.length
+            if length is not None and not 1 <= length <= limit:
+                raise RuntimeError("La imagen excede el tamaño admitido o está vacía.")
+            head = response.read(16)
+            kind = image_kind(head)
+            if kind is None:
+                raise RuntimeError("El motor no devolvió una imagen compatible.")
             if length is not None:
-                if not 1 <= length <= limit:
-                    raise RuntimeError("La imagen excede el tamaño admitido o está vacía.")
-                yield response, kind, length
+                yield _Prefixed(head, response), kind, length
                 return
             # Preserve size validation before replying when the engine sends a chunked body.
             with SpooledTemporaryFile(max_size=512 * 1024, dir=self.temp_dir) as content:
+                content.write(head)
                 while block := response.read(IMAGE_BLOCK):
                     content.write(block)
                     if content.tell() > limit:

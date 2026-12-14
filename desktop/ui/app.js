@@ -95,7 +95,13 @@ function coverImage(src, label = "", eager = false) {
   if (src) {
     const image = el("img", { alt: "", loading: eager ? "eager" : "lazy", decoding: "async" });
     image.addEventListener("load", () => { image.classList.add("ready"); placeholder.remove(); }, { once: true });
-    image.addEventListener("error", () => image.remove(), { once: true });
+    // A cover can fail while the source is busy: try once more before keeping the title card.
+    let retried = false;
+    image.addEventListener("error", () => {
+      if (retried || !image.isConnected) { image.remove(); return; }
+      retried = true;
+      setTimeout(() => { if (image.isConnected) image.src = src + (src.includes("?") ? "&" : "?") + "r=1"; }, 2500);
+    });
     image.src = src;
     frame.prepend(image);
   }
@@ -106,7 +112,13 @@ function thumb(src) {
   const box = el("div", { class: "thumb" });
   if (src) {
     const image = el("img", { alt: "", loading: "lazy", decoding: "async" });
-    image.addEventListener("error", () => image.remove(), { once: true });
+    // A cover can fail while the source is busy: try once more before keeping the title card.
+    let retried = false;
+    image.addEventListener("error", () => {
+      if (retried || !image.isConnected) { image.remove(); return; }
+      retried = true;
+      setTimeout(() => { if (image.isConnected) image.src = src + (src.includes("?") ? "&" : "?") + "r=1"; }, 2500);
+    });
     image.src = src;
     box.append(image);
   }
