@@ -158,6 +158,7 @@ class ReaderSession {
     this.flushProgress();
     const token = Symbol("load");
     this.loading = token;
+    this.pageToken = token;
     const chapter = this.chapters[this.chapterIndex(chapterId)];
     this.chapter = chapter;
     this.atTransition = null;
@@ -168,9 +169,12 @@ class ReaderSession {
     this.updateChapterButtons();
     this.renderMessage(el("div", { class: "page-loading" }, el("div", { class: "spinner" }), el("span", { text: "Cargando " + (chapter?.name || "capítulo") + "…" })));
     try {
+      await saveChain;
+      if (this.loading !== token) return;
       const data = await this.api.get("pages", { chapter: chapterId }, this.abort.signal);
       if (this.loading !== token) return;
       Object.assign(chapter, data.chapter);
+      chapter.savedPage = chapter.lastPageRead;
       this.pages = data.pages;
       this.cache = new PageCache(this.pages);
       byId("reader-bookmark").setAttribute("aria-pressed", String(Boolean(chapter.bookmarked)));
@@ -252,9 +256,13 @@ class ReaderSession {
       });
     }
     stage.scrollTop = 0;
-    this.pageChanged();
+    this.pageChanged(false);
+    Promise.all(spread.map((page) => this.cache.get(page).ready)).then(() => {
+      if (this.pageToken === token) this.scheduleProgress(spread[spread.length - 1]);
+    }, () => {});
     // Preload ahead (and one behind) like Mihon's page loader.
-    const ahead = Number(this.settings.preload) || 4;
+    const wanted = Number(this.settings.preload);
+    const ahead = Number.isFinite(wanted) ? Math.min(8, Math.max(1, Math.round(wanted))) : 4;
     for (let step = 1; step <= ahead; step++) this.cache.get(spread[spread.length - 1] + step);
     this.cache.get(spread[0] - 1);
     this.cache.trim(this.index);
@@ -264,29 +272,33 @@ class ReaderSession {
     if (!this.settings.doublePage || this.mode === "vertical") return [index];
     const offset = this.settings.doubleOffset ? 1 : 0;
     const pairStart = (page) => page >= offset && (page - offset) % 2 === 0;
-    const wait = (page) => this.cache.get(page)?.ready.catch(() => null);
+    const cache = this.cache;
+    const wait = (page) => cache.get(page)?.ready.catch(() => null);
+    const wide = (page) => cache.wide(page);
     if (fromEnd) {
       // Going backwards: try to show [index-1, index].
       if (!pairStart(index) && index - 1 >= offset) {
         await Promise.all([wait(index), wait(index - 1)]);
-        if (!this.cache.wide(index) && !this.cache.wide(index - 1)) return [index - 1, index];
+        if (!wide(index) && !wide(index - 1)) return [index - 1, index];
       }
       return [index];
     }
-    if (index < offset || index + 1 >= this.pages.length) return [index];
+    if (index < offset) return [index];
     if (!pairStart(index)) {
       if (index - 1 >= offset) {
         await Promise.all([wait(index), wait(index - 1)]);
-        if (!this.cache.wide(index) && !this.cache.wide(index - 1)) return [index - 1, index];
+        if (!wide(index) && !wide(index - 1)) return [index - 1, index];
       }
       return [index];
     }
+    if (index + 1 >= this.pages.length) return [index];
     await Promise.all([wait(index), wait(index + 1)]);
-    if (this.cache.wide(index) || this.cache.wide(index + 1)) return [index];
+    if (wide(index) || wide(index + 1)) return [index];
     return [index, index + 1];
   }
 
   renderStrip(index) {
+    this.pageToken = Symbol("strip");
     this.teardownStrip();
     this.atTransition = null;
     const strip = el("div", { class: "strip-pages", dataset: { gap: String(this.mode === "continuous") } });
@@ -340,7 +352,15 @@ class ReaderSession {
   emptyFrame(frame, page) {
     delete frame.dataset.wanted;
     const image = frame.querySelector("img");
-    if (!image) return;
+    if (!image) {
+      const pending = this.cache?.items.get(page);
+      if (pending && frame.dataset.loading === "1") {
+        pending.image.src = "";
+        this.cache.items.delete(page);
+        delete frame.dataset.loading;
+      }
+      return;
+    }
     // Release far images but keep the measured height so the scroll position holds.
     frame.style.height = frame.offsetHeight + "px";
     fill(frame);
@@ -413,7 +433,7 @@ class ReaderSession {
         this.gapNote(other, this.chapter),
         other ? el("button", { class: "btn", type: "button", text: "Ir al anterior", onclick: () => this.goChapter(-1, true) }) : null)));
     }
-    this.markIfFinished(this.pages.length - 1);
+    if (direction > 0) this.markIfFinished(this.pages.length - 1);
   }
 
   /* ---------------- navigation ---------------- */
@@ -456,7 +476,7 @@ class ReaderSession {
     this.load(target.id, fromEnd ? -1 : 0);
   }
 
-  pageChanged() {
+  pageChanged(record = true) {
     let page = this.index;
     if (!PAGED.has(this.mode) && this.frames) page = this.stripPosition().page;
     this.index = page;
@@ -465,7 +485,7 @@ class ReaderSession {
     slider.value = String(page + 1);
     pageNumber.textContent = shown + " / " + this.pages.length;
     const last = PAGED.has(this.mode) ? this.spread[this.spread.length - 1] : page;
-    this.scheduleProgress(last);
+    if (record) this.scheduleProgress(last);
   }
 
   scheduleProgress(page) {
@@ -489,13 +509,17 @@ class ReaderSession {
     const pending = this.pendingProgress;
     this.pendingProgress = null;
     if (!pending) return;
-    const { chapter, page, finished } = pending;
-    if (!finished && chapter.lastPageRead === page) return;
+    const { chapter, page } = pending;
+    const finished = Boolean(pending.finished || chapter.read && page >= this.pages.length - 1);
+    if (!finished && chapter.savedPage === page) return;
     chapter.lastPageRead = page;
     chapter.lastReadAt = Math.floor(Date.now() / 1000);
     this.changed = true;
-    this.api.post("progress", { chapter: chapter.id, page, finished: Boolean(finished || chapter.read && page >= this.pages.length - 1) })
-      .catch((error) => this.toast("No se guardó el progreso: " + error.message, true));
+    saveChain = saveChain.then(() => this.api.post("progress", { chapter: chapter.id, page, finished }))
+      .then(() => { chapter.savedPage = page; }, (error) => {
+        if (!this.pendingProgress) this.pendingProgress = pending;
+        this.toast("No se guardó el progreso: " + error.message, true);
+      });
   }
 
   /* ---------------- look & zoom ---------------- */
@@ -644,13 +668,14 @@ class ReaderSession {
   }
 
   async toggleBookmark() {
-    if (!this.chapter) return;
-    const value = !this.chapter.bookmarked;
+    const chapter = this.chapter;
+    if (!chapter) return;
+    const value = !chapter.bookmarked;
     try {
-      await this.api.post("chapters", { ids: [this.chapter.id], bookmarked: value });
-      this.chapter.bookmarked = value;
+      await this.api.post("chapters", { ids: [chapter.id], bookmarked: value });
+      chapter.bookmarked = value;
       this.changed = true;
-      byId("reader-bookmark").setAttribute("aria-pressed", String(value));
+      if (this.chapter === chapter) byId("reader-bookmark").setAttribute("aria-pressed", String(value));
       flash(value ? "Capítulo marcado" : "Marcador quitado");
     } catch (error) {
       this.toast(error.message, true);
@@ -722,13 +747,21 @@ class ReaderSession {
         stage.scrollTop = top - dy;
       }
     };
-    const up = (upEvent) => {
+    const stop = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", stop);
+      this.stopDrag = null;
+    };
+    const up = (upEvent) => {
+      stop();
       if (!dragged) this.tap(upEvent);
     };
+    this.stopDrag?.();
+    this.stopDrag = stop;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", stop);
   }
 
   tap(event) {
@@ -760,6 +793,8 @@ class ReaderSession {
   key(event) {
     if (event.defaultPrevented || event.altKey || event.metaKey) return;
     if (event.target.closest("input[type=text], input[type=search], textarea, select")) return;
+    if (event.target.closest("input[type=range]") && /^(Arrow|Home|End|Page)/.test(event.key)) return;
+    if (event.target.closest("button, a, input[type=checkbox]") && (event.key === "Enter" || event.key === " ")) return;
     const rtl = this.mode === "rtl";
     const paged = PAGED.has(this.mode);
     const map = {
@@ -808,6 +843,7 @@ class ReaderSession {
     this.pageToken = null;
     this.abort.abort();
     this.listeners.forEach((remove) => remove());
+    this.stopDrag?.();
     this.teardownStrip();
     this.cache?.clear();
     clearTimeout(this.cursorTimer);
@@ -819,6 +855,11 @@ class ReaderSession {
     if (!silent) this.onClose?.({ changed: this.changed, chapter: this.chapter });
   }
 }
+
+// Progress writes are serialized: a late, older write can never overwrite a newer one, and a
+// chapter is never re-read from the engine while a write for it is still in flight.
+let saveChain = Promise.resolve();
+export function progressSettled() { return saveChain; }
 
 export function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

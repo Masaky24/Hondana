@@ -71,5 +71,39 @@ class PreferenceTests(unittest.TestCase):
         self.assertEqual(len(api.engine.calls), 1)
 
 
+class EngineSettingsTests(unittest.TestCase):
+    def test_only_whitelisted_values_reach_the_engine(self):
+        api = api_with_fake_engine()
+        api.engine.graphql = lambda query, variables=None, timeout=None: (
+            api.engine.calls.append((query, variables)) or {"setSettings": {"settings": {}}})
+        api.save_engine_settings({"excludeCompleted": True, "globalUpdateInterval": 12, "autoDownloadNewChaptersLimit": 5})
+        patch = api.engine.calls[0][1]["input"]["settings"]
+        self.assertEqual(patch, {"excludeCompleted": True, "globalUpdateInterval": 12.0, "autoDownloadNewChaptersLimit": 5})
+        for value in ({}, [], {"downloadsPath": "C:/"}, {"ip": "0.0.0.0"}, {"excludeCompleted": "true"},
+                      {"globalUpdateInterval": 1}, {"globalUpdateInterval": True},
+                      {"autoDownloadNewChaptersLimit": 51}, {"autoDownloadNewChaptersLimit": 2.5}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                api.save_engine_settings(value)
+        self.assertEqual(len(api.engine.calls), 1)
+
+
+class StrictInputTests(unittest.TestCase):
+    def test_strings_are_not_booleans(self):
+        self.assertIs(server.strict_bool(False, "read"), False)
+        self.assertIs(server.strict_bool(None, "finished", False), False)
+        for value in ("false", "true", 0, 1, None, []):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                server.strict_bool(value, "read")
+
+    def test_extensions_from_other_stores_are_not_updated(self):
+        api = api_with_fake_engine()
+        api.engine.graphql = lambda query, variables=None, timeout=None: (
+            api.engine.calls.append(query) or {"extension": {"pkgName": "eu.kanade.x", "storeIndexUrl": "https://example.invalid/index.min.json",
+                                                             "isInstalled": True, "hasUpdate": True}})
+        with self.assertRaises(ValueError):
+            api.extension_action("eu.kanade.x", "update")
+        self.assertEqual(len(api.engine.calls), 1, "No debe llegar a la mutación")
+
+
 if __name__ == "__main__":
     unittest.main()

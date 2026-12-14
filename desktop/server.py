@@ -112,6 +112,14 @@ def id_list(values, limit=2000):
     return [bounded_id(value, minimum=1) for value in values]
 
 
+def strict_bool(value, name, default=None):
+    if value is None and default is not None:
+        return default
+    if not isinstance(value, bool):
+        raise ValueError(f"El campo «{name}» debe ser verdadero o falso.")
+    return value
+
+
 def as_int(value):
     try:
         return int(value or 0)
@@ -317,7 +325,7 @@ class ReaderApi:
         allowed = {}
         for key, field in (("read", "isRead"), ("bookmarked", "isBookmarked")):
             if key in patch:
-                allowed[field] = bool(patch[key])
+                allowed[field] = strict_bool(patch[key], key)
         if "lastPageRead" in patch:
             allowed["lastPageRead"] = bounded_id(patch["lastPageRead"], 100000, minimum=0)
         if not allowed:
@@ -466,9 +474,10 @@ class ReaderApi:
         )["extension"]
         if not result:
             raise ValueError("La extensión no figura en el catálogo.")
+        # Code from an extension is only installed or updated from the authorized store.
+        if action in ("install", "update") and result["storeIndexUrl"] != KEIYOUSHI:
+            raise ValueError("La extensión seleccionada no figura en el catálogo de Keiyoushi.")
         if action == "install":
-            if result["storeIndexUrl"] != KEIYOUSHI:
-                raise ValueError("La extensión seleccionada no figura en el catálogo de Keiyoushi.")
             if result["isInstalled"]:
                 return {"installed": True}
         elif not result["isInstalled"]:
@@ -481,6 +490,10 @@ class ReaderApi:
         extension = (response or {}).get("extension") or {}
         if action != "uninstall" and not extension.get("isInstalled"):
             raise RuntimeError("Suwayomi no confirmó la instalación.")
+        if action == "uninstall" and extension.get("isInstalled"):
+            raise RuntimeError("Suwayomi no confirmó la desinstalación.")
+        if action == "update" and extension.get("hasUpdate"):
+            raise RuntimeError("Suwayomi no confirmó la actualización.")
         return {"installed": bool(extension.get("isInstalled"))}
 
     # ----- downloads ------------------------------------------------------
@@ -558,6 +571,44 @@ class ReaderApi:
         except json.JSONDecodeError:
             return {}
         return value if isinstance(value, dict) else {}
+
+    # Engine settings the client may change, with their accepted values. Anything else in
+    # Suwayomi's settings (paths, ports, auth, proxies) stays out of reach of the UI.
+    ENGINE_SETTINGS = {
+        "excludeCompleted": bool,
+        "excludeNotStarted": bool,
+        "excludeEntryWithUnreadChapters": bool,
+        "autoDownloadNewChapters": bool,
+        "autoDownloadNewChaptersLimit": (0, 50),
+        "globalUpdateInterval": (0, 6, 12, 24, 48, 168),
+    }
+
+    def engine_settings(self):
+        fields = " ".join(self.ENGINE_SETTINGS)
+        return self.engine.graphql("{ settings { " + fields + " } }")["settings"]
+
+    def save_engine_settings(self, value):
+        if not isinstance(value, dict) or not value:
+            raise ValueError("No hay ajustes para guardar.")
+        patch = {}
+        for key, item in value.items():
+            rule = self.ENGINE_SETTINGS.get(key)
+            if rule is None:
+                raise ValueError("Ajuste del motor no admitido.")
+            if rule is bool:
+                if not isinstance(item, bool):
+                    raise ValueError("El ajuste debe ser verdadero o falso.")
+            elif key == "autoDownloadNewChaptersLimit":
+                if isinstance(item, bool) or not isinstance(item, int) or not rule[0] <= item <= rule[1]:
+                    raise ValueError("El límite debe estar entre 0 y 50.")
+            elif isinstance(item, bool) or item not in rule:
+                raise ValueError("Intervalo de actualización no admitido.")
+            patch[key] = float(item) if key == "globalUpdateInterval" else item
+        fields = " ".join(self.ENGINE_SETTINGS)
+        return self.engine.graphql(
+            "mutation ($input: SetSettingsInput!) { setSettings(input: $input) { settings { " + fields + " } } }",
+            {"input": {"settings": patch}},
+        )["setSettings"]["settings"]
 
     def save_settings(self, value):
         if not isinstance(value, dict):
@@ -719,7 +770,8 @@ class ReaderHandler(BaseHTTPRequestHandler):
             elif route == "client/extension":
                 result = api.extension_action(body.get("package"), body.get("action"))
             elif route == "client/library":
-                result = api.set_in_library(bounded_id(body.get("manga"), minimum=1), body.get("inLibrary"))
+                result = api.set_in_library(bounded_id(body.get("manga"), minimum=1),
+                                            strict_bool(body.get("inLibrary"), "inLibrary"))
             elif route == "client/manga-categories":
                 categories = body.get("categories")
                 if not isinstance(categories, list) or len(categories) > 500:
@@ -736,7 +788,7 @@ class ReaderHandler(BaseHTTPRequestHandler):
             elif route == "client/progress":
                 result = api.progress(bounded_id(body.get("chapter"), minimum=1),
                                       bounded_id(body.get("page"), 100000, minimum=0),
-                                      bool(body.get("finished")))
+                                      strict_bool(body.get("finished"), "finished", False))
             elif route == "client/download":
                 result = api.enqueue(id_list(body.get("ids")))
             elif route == "client/delete-downloads":
@@ -747,6 +799,8 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 result = api.update_library()
             elif route == "client/settings":
                 result = api.save_settings(body.get("value"))
+            elif route == "client/engine-settings":
+                result = api.save_engine_settings(body.get("value"))
             else:
                 self.reply_json(404, {"error": "Recurso no disponible."})
                 return
@@ -818,6 +872,8 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 result = api.installed_extensions()
             elif route == "client/settings":
                 result = api.settings()
+            elif route == "client/engine-settings":
+                result = api.engine_settings()
             elif route == "client/cover":
                 manga = bounded_id(one("manga"), minimum=1)
                 self.reply_image(api.cover(manga), cache="private, max-age=3600")

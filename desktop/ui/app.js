@@ -174,13 +174,19 @@ function menu(anchor, items) {
   });
 }
 
+let dialogTurn = Promise.resolve();
 function showDialog(build) {
-  return new Promise((resolve) => {
-    const done = (value) => { dialog.close(); resolve(value); };
+  const opened = dialogTurn.then(() => new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => { if (!settled) { settled = true; resolve(value); } };
+    const done = (value) => { finish(value); if (dialog.open) dialog.close(); };
     fill(dialog, el("div", { class: "dialog-body" }, build(done)));
-    dialog.onclose = () => resolve(undefined);
+    dialog.onclose = () => finish(undefined);
     dialog.showModal();
-  });
+  }));
+  // The next dialog opens only after this one is fully closed.
+  dialogTurn = opened.then(() => new Promise((next) => setTimeout(next)));
+  return opened;
 }
 
 function confirmDialog(title, text, accept = "Aceptar", danger = false) {
@@ -213,6 +219,13 @@ const api = {
     return handle(await fetch(url, { signal }).catch(offline));
   },
   async post(route, body = {}) {
+    if (Array.isArray(body.ids) && body.ids.length > 2000) {
+      let result = null;
+      for (let start = 0; start < body.ids.length; start += 2000) {
+        result = await api.post(route, { ...body, ids: body.ids.slice(start, start + 2000) });
+      }
+      return result;
+    }
     const url = new URL("client/" + route, location.href);
     return handle(await fetch(url, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -267,6 +280,29 @@ const DEFAULTS = {
   browseLangs: ["es", "en", "all"],
 };
 let settings = structuredClone(DEFAULTS);
+// Settings live in the engine database: keep only known keys with the expected type and range.
+function sanitizeSettings(stored) {
+  const clean = structuredClone(DEFAULTS);
+  if (!stored || typeof stored !== "object") return clean;
+  for (const [key, fallback] of Object.entries(DEFAULTS)) {
+    const value = stored[key];
+    if (value === undefined) continue;
+    if (key === "libraryFilter") {
+      if (value && typeof value === "object") for (const flag of Object.keys(fallback)) if (typeof value[flag] === "boolean") clean.libraryFilter[flag] = value[flag];
+    } else if (key === "browseLangs") {
+      if (Array.isArray(value)) clean.browseLangs = value.filter((code) => typeof code === "string" && /^[A-Za-z-]{1,12}$/.test(code)).slice(0, 80);
+    } else if (key === "libraryCategory") {
+      if (value === null || Number.isInteger(value)) clean.libraryCategory = value;
+    } else if (typeof fallback === "number") {
+      if (Number.isFinite(value)) clean[key] = value;
+    } else if (typeof value === typeof fallback) {
+      clean[key] = value;
+    }
+  }
+  clean.preload = Math.min(8, Math.max(1, Math.round(clean.preload)));
+  clean.webtoonWidth = Math.min(100, Math.max(30, Math.round(clean.webtoonWidth)));
+  return clean;
+}
 let saveTimer = 0;
 function saveSettings(patch) {
   Object.assign(settings, patch);
@@ -321,7 +357,9 @@ function navigate(path) {
   else location.hash = "#/" + path;
 }
 
+let navigation = 0;
 function route() {
+  navigation++;
   if (readerOpen()) closeReader(true);
   cleanup.forEach((fn) => fn());
   cleanup = [];
@@ -601,8 +639,10 @@ function pickContinue(chapters) {
 }
 
 async function continueReading(mangaId, after) {
+  const asked = navigation;
   try {
     const details = await api.get("manga", { manga: mangaId });
+    if (asked !== navigation) return;
     const chapter = pickContinue(details.chapters);
     if (!chapter) { toast("No quedan capítulos sin leer."); return; }
     startReader(details, chapter.id, after);
@@ -817,9 +857,9 @@ async function renderManga(page, [rawId], alive, refresh = false) {
   }
 
   function toggleSelect(chapter, index, range) {
-    if (range && anchorIndex >= 0) {
+    if (range && anchorIndex >= 0 && anchorIndex < visibleChapters.length) {
       const [from, to] = [Math.min(anchorIndex, index), Math.max(anchorIndex, index)];
-      for (let i = from; i <= to; i++) selection.add(visibleChapters[i].id);
+      for (let i = from; i <= to; i++) if (visibleChapters[i]) selection.add(visibleChapters[i].id);
     } else if (selection.has(chapter.id)) {
       selection.delete(chapter.id);
     } else {
@@ -908,7 +948,7 @@ async function renderManga(page, [rawId], alive, refresh = false) {
         data = await api.get("manga", { manga: id });
         if (alive()) drawChapters();
       }
-    } catch { pollTimer = setTimeout(poll, 4000); }
+    } catch { if (alive()) pollTimer = setTimeout(poll, 4000); }
   }
 
   function drawChapters() {
@@ -983,7 +1023,9 @@ async function renderUpdates(page, _args, alive) {
       sub: row.name,
       action: row.downloaded ? null : iconButton("download", "Descargar", async (event) => {
         event.stopPropagation();
-        try { await api.post("download", { ids: [row.id] }); toast("Capítulo en cola."); event.currentTarget.disabled = true; } catch (error) { toast(error.message, true); }
+        const button = event.currentTarget;
+        button.disabled = true;
+        try { await api.post("download", { ids: [row.id] }); toast("Capítulo en cola."); } catch (error) { button.disabled = false; toast(error.message, true); }
       }),
     }))),
   ]));
@@ -991,8 +1033,10 @@ async function renderUpdates(page, _args, alive) {
 
 function chapterListRow(row, { sub, action, title, child = false }) {
   const open = async () => {
+    const asked = navigation;
     try {
       const details = await api.get("manga", { manga: row.manga.id });
+      if (asked !== navigation) return;
       startReader(details, row.id, () => route());
     } catch (error) { toast(error.message, true); }
   };
@@ -1148,11 +1192,17 @@ async function renderSource(page, [sourceId, initialQuery = ""], alive) {
       source.latest ? el("button", { type: "button", class: "chip", "aria-selected": String(mode === "latest"), text: "Recientes", onclick: () => { mode = "latest"; reset(); } }) : null,
       mode === "search" ? el("button", { type: "button", class: "chip", "aria-selected": "true", text: "Búsqueda: " + query }) : null);
   }
+  let generation = 0;
+  let failed = false;
   function reset() {
+    generation++;
+    busy = false; failed = false;
     pageNumber = 0; hasNext = true; fill(grid); drawTabs(); more();
   }
-  async function more() {
-    if (busy || !hasNext || !alive()) return;
+  async function more(retry = false) {
+    if (retry) failed = false;
+    if (busy || !hasNext || failed || !alive()) return;
+    const mine = generation;
     busy = true;
     fill(sentinel, el("div", { class: "spinner" }));
     const target = pageNumber + 1;
@@ -1160,7 +1210,7 @@ async function renderSource(page, [sourceId, initialQuery = ""], alive) {
       const data = mode === "search"
         ? await api.get("search", { source: sourceId, q: query, page: target })
         : await api.get("browse", { source: sourceId, page: target, type: mode });
-      if (!alive()) return;
+      if (!alive() || mine !== generation) return;
       pageNumber = target;
       hasNext = data.hasNextPage && data.mangas.length > 0;
       const seen = new Set([...grid.children].map((node) => node.dataset.id));
@@ -1175,12 +1225,14 @@ async function renderSource(page, [sourceId, initialQuery = ""], alive) {
       fill(sentinel, hasNext ? el("span") : el("span", { class: "muted small", text: grid.children.length ? "No hay más resultados." : "La fuente no devolvió títulos." }));
       state.sourceCache.set(key, true);
     } catch (error) {
-      if (!alive()) return;
+      if (!alive() || mine !== generation) return;
       if (error.code === "search_unsupported") hasNext = false;
-      fill(sentinel, el("div", { class: "notice error" }, error.message), hasNext ? el("button", { class: "btn", type: "button", text: "Reintentar", onclick: () => more() }) : null);
+      failed = true;
+      fill(sentinel, el("div", { class: "notice error" }, error.message), hasNext ? el("button", { class: "btn", type: "button", text: "Reintentar", onclick: () => more(true) }) : null);
     } finally {
-      busy = false;
+      if (mine === generation) busy = false;
     }
+    if (mine !== generation || failed) return;
     if (hasNext && alive() && sentinel.getBoundingClientRect().top < innerHeight + 400) more();
   }
   const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) more(); }, { root: view, rootMargin: "600px" });
@@ -1349,6 +1401,7 @@ async function renderDownloads(page, _args, alive) {
       }
       timer = setTimeout(tick, status.queue.length ? 1500 : 5000);
     } catch (error) {
+      if (!alive()) return;
       fill(queueNode, el("div", { class: "notice error" }, error.message));
       timer = setTimeout(tick, 5000);
     }
@@ -1437,6 +1490,41 @@ async function renderMore(page, _args, alive) {
   };
   const setting = (title, note, control) => el("label", { class: "setting" }, el("span", {}, el("strong", { text: title }), note ? el("small", { text: note }) : null), control);
   const categoriesNode = el("div", { class: "list" });
+  // Engine-side options (Suwayomi settings), loaded apart so a slow engine does not block the page.
+  const engineNode = el("div", {}, el("p", { class: "muted small", text: "Cargando ajustes del motor…" }));
+  (async () => {
+    let state;
+    try { state = await api.get("engine-settings"); } catch (error) { if (alive()) fill(engineNode, errorBox(error)); return; }
+    if (!alive()) return;
+    const save = async (patch, control) => {
+      try { state = await api.post("engine-settings", { value: patch }); }
+      catch (error) { toast(error.message, true); if (control) control.checked = !control.checked; }
+    };
+    const engineToggle = (key) => {
+      const input = el("input", { type: "checkbox", class: "switch" });
+      input.checked = Boolean(state[key]);
+      input.addEventListener("change", () => save({ [key]: input.checked }, input));
+      return input;
+    };
+    const engineSelect = (key, values) => {
+      const node = el("select", { class: "input" }, Object.entries(values).map(([value, label]) => {
+        const option = new Option(label, value);
+        option.selected = Number(state[key]) === Number(value);
+        return option;
+      }));
+      node.addEventListener("change", () => save({ [key]: Number(node.value) }));
+      return node;
+    };
+    fill(engineNode,
+      setting("Actualización automática", "Cada cuánto busca capítulos nuevos mientras Yomu-Mihon está abierto.",
+        engineSelect("globalUpdateInterval", { 0: "Nunca", 6: "Cada 6 horas", 12: "Cada 12 horas", 24: "Cada día", 48: "Cada 2 días", 168: "Cada semana" })),
+      setting("Omitir títulos completados", "No busca novedades en series marcadas como finalizadas.", engineToggle("excludeCompleted")),
+      setting("Omitir títulos sin empezar", "No busca novedades en títulos de los que no has leído nada.", engineToggle("excludeNotStarted")),
+      setting("Omitir títulos con capítulos sin leer", "No busca novedades mientras queden capítulos pendientes.", engineToggle("excludeEntryWithUnreadChapters")),
+      setting("Descargar capítulos nuevos", "Descarga automáticamente lo que encuentre la actualización.", engineToggle("autoDownloadNewChapters")),
+      setting("Límite por título", "Máximo de capítulos nuevos que se descargan de una vez (0 = sin límite).",
+        engineSelect("autoDownloadNewChaptersLimit", { 0: "Sin límite", 1: "1", 3: "3", 5: "5", 10: "10" })));
+  })();
 
   page.append(topbar("Más"), el("div", { class: "settings" },
     el("section", {}, el("h2", { text: "Apariencia" }),
@@ -1445,6 +1533,7 @@ async function renderMore(page, _args, alive) {
       setting("Actualizar al abrir", "Busca capítulos nuevos de tus títulos al iniciar Yomu-Mihon.", toggle("updateOnStart")),
       setting("Insignias de capítulos", "Muestra no leídos y descargados sobre las portadas.", toggle("libraryBadges")),
       setting("Botón continuar", "Muestra un acceso para seguir leyendo sobre cada portada.", toggle("libraryContinue"))),
+    el("section", {}, el("h2", { text: "Actualizaciones y descargas" }), engineNode),
     el("section", {}, el("h2", { text: "Categorías" }), categoriesNode,
       el("div", {}, el("button", { class: "btn", type: "button", onclick: async () => {
         const name = await promptDialog("Nueva categoría");
@@ -1518,7 +1607,7 @@ async function boot() {
   window.addEventListener("hashchange", route);
   try {
     const stored = await api.get("settings");
-    settings = { ...structuredClone(DEFAULTS), ...stored, libraryFilter: { ...DEFAULTS.libraryFilter, ...(stored.libraryFilter || {}) } };
+    settings = sanitizeSettings(stored);
     applyTheme();
     setEngine("ok", "Suwayomi conectado");
   } catch (error) {

@@ -79,6 +79,37 @@ NO verificado: (el cierre, el tema claro y la doble página quedaron cubiertos e
 tanda) doble página con mangas reales, búsqueda global, actualizar biblioteca,
 Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-8265U.
 
+## Tercera tanda (14/12/2026): revisión de Codex y ajustes del motor
+
+- Codex (gpt-6.3-astra, esfuerzo medio, solo lectura) revisó `044251d..f58ac82` y entregó 24
+  hallazgos. Todos se verificaron contra el código antes de corregirlos.
+- Corregidos en el lector (`reader.js`): retroceder desde la primera página ya no marca el
+  capítulo como leído; el progreso se registra solo cuando cargaron las páginas visibles; las
+  escrituras de progreso van en una sola cadena (una escritura vieja no pisa a una nueva, y
+  abrir un capítulo espera las pendientes); un fallo al guardar conserva la posición para
+  reintentar; cargar un capítulo o pasar a webtoon invalida los cálculos de doble página
+  pendientes; la tira suelta las imágenes que salen antes de cargar; el marcador se aplica al
+  capítulo correcto; la última página se empareja al saltar con el deslizador; el arrastre se
+  limpia con `pointercancel` y al cerrar; el deslizador y los botones enfocados conservan sus
+  teclas; `preload` se limita a 1–8.
+- Corregidos en la app (`app.js`): los ajustes guardados se sanean por tipo y rango
+  (`sanitizeSettings`); la búsqueda en una fuente descarta respuestas viejas y no reintenta sola
+  tras un error; «Continuar» e Historial no abren el lector si ya cambiaste de sección; los
+  diálogos se encadenan sin resolver la promesa equivocada; el ancla de Mayús no sale de la
+  lista; las acciones con más de 2000 capítulos van en lotes; el botón Descargar de Novedades ya
+  no lanza un error; los sondeos no se reprograman tras salir de la vista.
+- Corregidos en el puente (`server.py`): los booleanos (`read`, `bookmarked`, `finished`,
+  `inLibrary`) deben ser booleanos de verdad (`strict_bool`, 400 si no); actualizar una
+  extensión exige que venga de Keiyoushi; desinstalar o actualizar comprueban el resultado.
+- Nuevo: «Más → Actualizaciones y descargas» con ajustes del motor (actualización automática,
+  omitir completados, sin empezar o con pendientes, descargar lo nuevo y su límite). Ruta
+  `client/engine-settings` (GET y POST) con lista blanca de claves y valores. Los valores por
+  defecto de Suwayomi omiten títulos con capítulos sin leer, y por eso la actualización de la
+  biblioteca de la prueba funcional encontraba 0 títulos.
+- Pendiente de la revisión: hallazgo 6, paginar las consultas de biblioteca y descargas
+  (respuesta de más de 2 MiB con bibliotecas enormes). No se tocó.
+- Pruebas: 16 unitarias; `funciones.cjs` cubre los ajustes del motor.
+
 ## Pendientes, por orden
 
 1. HECHO: procesos y cierre verificados.

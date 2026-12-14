@@ -2,6 +2,9 @@
 
 Ejecutar con una compilación portable creada por `tools/build-windows.ps1`. Si se omite `YOMU_TEST_PACKAGE`, las pruebas usan `Final`, que todavía tiene la v0.1 y no corresponde a estas pruebas. Se pueden usar rutas absolutas. Los perfiles de prueba, respaldos y resultados van fuera de Git.
 
+Importante: el Python embebido limita `sys.path` con su archivo `._pth`, así que `unittest` importa `desktop` desde el paquete compilado y no desde `work/codigo`. Recompila, o copia `desktop/server.py` al paquete, antes de ejecutar las pruebas unitarias.
+
+- `funciones.cjs`: necesita Internet; usa solo Pepper&Carrot. Cubre biblioteca, categorías, progreso, historial, marcadores, ajustes, ajustes del motor, actualización de la biblioteca, persistencia, descarga fallida sin red y desinstalar y reinstalar una extensión.
 - `test_puente.py`: validación de ids, listas, metadatos por título, límite de ajustes y mapeo de errores.
 - `modos-lector.cjs`: recorrido por fuente local, ficha y lector. Cubre der→izq, doble página, webtoon, historial, tema claro, Origin ajeno (404), id fuera de rango (400) y cierre limpio.
 - `sesion-larga.cjs`: saltos en una tira de 40 páginas. Comprueba que el documento no acumule más de 8 imágenes.
