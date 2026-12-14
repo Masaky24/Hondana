@@ -157,6 +157,11 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   locales» supera los 45 s y vuelve a fallar al reintentar (cada intento sigue trabajando en el motor).
   Con 230 series responde al momento. Pendiente investigar (índice propio o tiempo de espera mayor).
 
+- Regla del usuario (14/12/2026): al actualizar, cerrar la versión vieja (también la de `Final`) antes de
+  probar la nueva; una sola instancia abierta para evitar errores y medir bien el consumo. Cuando la nueva
+  es estable, archivar `Final` en `extras` y dejarla como `Final`. Consumo medido con una sola instancia y un
+  capítulo abierto: unos 890 MB (Java 482, WebView2 319, Python 28, ventana 38).
+
 ## Pendientes, por orden
 
 1. HECHO: procesos y cierre verificados.
