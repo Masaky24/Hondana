@@ -55,6 +55,7 @@ def import_chapter(directory, filename, stream, size, cancel=None):
         validate_archive(archive, cancel)
         if cancel is not None and cancel.is_set():
             raise InterruptedError("La aplicación se está cerrando. No se importó el capítulo.")
+        write_series_cover(book, archive)
         try:
             book.rename(destination)
         except OSError as error:
@@ -156,7 +157,53 @@ def import_series_chapter(directory, series, filename, stream, size, cancel=None
         if destination.exists():
             raise FileExistsError(f"Ya hay otro capítulo llamado «{destination.stem}» en la serie.")
         os.replace(archive, destination)
+    write_series_cover(folder, destination)
     return {"chapter": destination.stem, "skipped": False}
+
+
+COVER_NAMES = ("cover.jpg", "cover.jpeg", "cover.png", "cover.webp")
+PAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif")
+
+
+def _natural(text):
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", text)]
+
+
+def write_series_cover(folder, archive=None):
+    """Give a series folder a small cover.jpg from its first page. With it, the engine's local
+    source stops opening a chapter of every series on each scan (about twice as fast).
+    Returns True when a cover was written; never raises."""
+    try:
+        if any((folder / name).exists() for name in COVER_NAMES):
+            return False
+        if archive is None:
+            chapters = sorted((p for p in folder.glob("*.cbz")), key=lambda p: _natural(p.name))
+            if not chapters:
+                return False
+            archive = chapters[0]
+        with ZipFile(archive) as book:
+            pages = sorted((info for info in book.infolist()
+                            if not info.is_dir() and info.filename.lower().endswith(PAGE_SUFFIXES)
+                            and info.file_size <= 32 * 1024 * 1024),
+                           key=lambda info: _natural(info.filename))
+            if not pages:
+                return False
+            data = book.read(pages[0])
+        with Image.open(BytesIO(data), formats=ALLOWED_FORMATS) as image:
+            if image.width * image.height > MAX_PIXELS:
+                return False
+            image.draft("RGB", (800, 1200))
+            picture = image.convert("RGB")
+        # Long webtoon strips: keep the top part, in a cover's proportion.
+        if picture.height > picture.width * 2:
+            picture = picture.crop((0, 0, picture.width, int(picture.width * 1.5)))
+        picture.thumbnail((400, 600), Image.LANCZOS)
+        partial = folder / "cover.jpg.part"
+        picture.save(partial, format="JPEG", quality=82, optimize=True)
+        os.replace(partial, folder / "cover.jpg")
+        return True
+    except (OSError, ValueError, BadZipFile, CompressionError, Image.DecompressionBombError):
+        return False
 
 
 def _receive(stream, size, target, cancel):

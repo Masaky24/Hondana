@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from desktop.engine import Engine
 from desktop.backup import MAX_BACKUP, Backups
 from desktop.export_book import Exporter
-from desktop.import_book import cover_jpeg, import_chapter, import_series_chapter
+from desktop.import_book import cover_jpeg, import_chapter, import_series_chapter, write_series_cover
 from tools.verify_suwayomi import HOST, GraphQLError, SuwayomiApi
 
 
@@ -173,6 +173,7 @@ class ReaderApi:
         self.engine = SuwayomiApi(port)
         self.prefix = prefix
         self.covers_dir = Path(temp_dir).parent / "portadas"
+        self.local_seen = None
         self.pages = OrderedDict()
         self.icons = {}
         self.lock = Lock()
@@ -332,7 +333,43 @@ class ReaderApi:
                 result.append(entry)
         return result
 
+    def local_signature(self):
+        """Names and change times of the series folders: if equal to the last scan, nothing changed."""
+        folder = self.covers_dir.parent / "local"
+        try:
+            return tuple(sorted((entry.name, entry.stat().st_mtime_ns) for entry in os.scandir(folder) if entry.is_dir()))
+        except OSError:
+            return ()
+
+    def local_titles(self, query=None):
+        """The local source answers with every series at once and rereads all folders each time
+        (about 11 s for 230 series). Serve the engine's stored list unless the folders changed."""
+        signature = self.local_signature()
+        if signature != self.local_seen:
+            folder = self.covers_dir.parent / "local"
+            for name, _stamp in signature:
+                write_series_cover(folder / name)
+            signature = self.local_signature()
+            self.engine.graphql(
+                """mutation ($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { hasNextPage } }""",
+                {"input": {"source": "0", "type": "POPULAR", "page": 1}}, timeout=600)
+            self.local_seen = signature
+        present = {name for name, _stamp in signature}
+        rows = [row for _offset, row in self.pages_of("mangas", 'condition: {sourceId: "0"}',
+                                                       "id title url thumbnailUrl inLibrary", size=500)
+                if row["url"] in present]
+        if query:
+            needle = query.casefold()
+            rows = [row for row in rows if needle in row["title"].casefold()]
+        rows.sort(key=lambda row: row["title"].casefold())
+        for row in rows:
+            row.pop("url", None)
+            self.cover_for(row)
+        return {"mangas": rows, "hasNextPage": False}
+
     def titles(self, source, page=1, query=None, kind="POPULAR"):
+        if str(source) == "0":
+            return self.local_titles(query) if page == 1 else {"mangas": [], "hasNextPage": False}
         result = self.engine.graphql(
             """mutation ($input: FetchSourceMangaInput!) {
                 fetchSourceManga(input: $input) { mangas { id title thumbnailUrl inLibrary } hasNextPage }
