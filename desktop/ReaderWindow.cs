@@ -150,16 +150,14 @@ internal sealed class ReaderWindow : Form
         picking = true;
         try
         {
-            using (var dialog = new FolderBrowserDialog {
-                Description = "Elige dónde guardar los capítulos exportados",
-                ShowNewFolderButton = true })
             {
-                if (dialog.ShowDialog(this) != DialogResult.OK || !Directory.Exists(dialog.SelectedPath))
+                string chosen = FolderPicker.Show(this, "Elige dónde guardar los capítulos exportados");
+                if (chosen == null || !Directory.Exists(chosen))
                 {
                     web.PostWebMessageAsJson("{\"id\":\"" + id + "\",\"cancel\":true}");
                     return;
                 }
-                string path = Path.GetFullPath(dialog.SelectedPath);
+                string path = Path.GetFullPath(chosen);
                 byte[] random = new byte[16];
                 using (var generator = System.Security.Cryptography.RandomNumberGenerator.Create())
                     generator.GetBytes(random);

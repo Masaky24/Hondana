@@ -114,7 +114,7 @@ $compileArgs = @(
     '/nologo','/target:winexe','/platform:x64','/codepage:65001',"/out:$target\YomuMihon.exe","/win32icon:$icon",
     '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',
     "/reference:$target\Microsoft.Web.WebView2.Core.dll","/reference:$target\Microsoft.Web.WebView2.WinForms.dll",
-    (Join-Path $root 'desktop\ReaderWindow.cs'),$metadata
+    (Join-Path $root 'desktop\ReaderWindow.cs'),(Join-Path $root 'desktop\FolderPicker.cs'),$metadata
 )
 & $csc @compileArgs
 if ($LASTEXITCODE -ne 0) { throw 'Fallo la compilacion del cliente WinForms.' }
