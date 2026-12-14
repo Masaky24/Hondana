@@ -477,6 +477,7 @@ class ReaderSession {
   }
 
   pageChanged(record = true) {
+    if (record && root.dataset.menu === "shown" && this.settings.autoHideMenu && !this.menuBusy()) this.setMenu(false);
     let page = this.index;
     if (!PAGED.has(this.mode) && this.frames) page = this.stripPosition().page;
     this.index = page;
@@ -581,6 +582,24 @@ class ReaderSession {
   setMenu(shown) {
     root.dataset.menu = shown ? "shown" : "hidden";
     if (!shown) sheet.hidden = true;
+    this.scheduleHide();
+  }
+
+  // Like Mihon, the bars get out of the way: they hide after a few idle seconds, but never
+  // while the pointer is on them, a control has keyboard focus, or the settings sheet is open.
+  menuBusy() {
+    const bars = [byId("reader-top"), byId("reader-bottom")];
+    return !sheet.hidden || bars.some((bar) => bar.matches(":hover") || bar.querySelector(":focus-visible"));
+  }
+
+  scheduleHide() {
+    clearTimeout(this.hideTimer);
+    if (root.dataset.menu !== "shown" || !this.settings.autoHideMenu) return;
+    this.hideTimer = setTimeout(() => {
+      if (root.hidden || root.dataset.menu !== "shown") return;
+      if (this.menuBusy()) this.scheduleHide();
+      else this.setMenu(false);
+    }, 3000);
   }
 
   toggleMenu() { this.setMenu(root.dataset.menu !== "shown"); }
@@ -613,6 +632,7 @@ class ReaderSession {
       el("h3", { text: "General" }),
       toggle("Número de página", "pageNumber"),
       toggle("Zonas de toque", "tapZones", "Clic a los lados para pasar página; al centro para el menú."),
+      toggle("Ocultar controles solos", "autoHideMenu", "Desaparecen tras 3 s sin usarlos o al pasar de página."),
       toggle("Invertir zonas", "invertTaps"),
       toggle("Animar desplazamiento", "animate"),
       el("button", { type: "button", class: "btn", text: "Ver zonas de toque", onclick: () => this.showTapGuide() }),
@@ -658,6 +678,12 @@ class ReaderSession {
     this.on(stage, "pointerdown", (event) => this.pointerDown(event));
     this.on(document, "keydown", (event) => this.key(event));
     this.on(root, "mousemove", () => this.wakeCursor());
+    // Moving over the bars or using them keeps them up a little longer.
+    for (const bar of [byId("reader-top"), byId("reader-bottom")]) {
+      this.on(bar, "pointermove", () => this.scheduleHide());
+      this.on(bar, "pointerleave", () => this.scheduleHide());
+      this.on(bar, "keydown", () => this.scheduleHide());
+    }
     this.on(document, "fullscreenchange", () => byId("reader-fullscreen").setAttribute("aria-pressed", String(Boolean(document.fullscreenElement))));
     this.on(window, "resize", () => { if (this.strip) this.applyZoom(); });
   }
@@ -846,6 +872,7 @@ class ReaderSession {
     this.stopDrag?.();
     this.teardownStrip();
     this.cache?.clear();
+    clearTimeout(this.hideTimer);
     clearTimeout(this.cursorTimer);
     fill(stage);
     sheet.hidden = true;

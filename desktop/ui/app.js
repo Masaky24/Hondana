@@ -283,6 +283,7 @@ const DEFAULTS = {
   background: "black",
   pageNumber: true,
   tapZones: true,
+  autoHideMenu: true,
   invertTaps: false,
   animate: true,
   preload: 4,
