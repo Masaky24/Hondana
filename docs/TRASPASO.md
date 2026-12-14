@@ -205,6 +205,23 @@ Hecho en esta ronda (commits c2bd6c5 a 7818393):
 Queda: recorte de bordes, preferencias completas por serie, migración entre fuentes, rastreadores.
 Sin revisar en la ventana: botón de verificación, filtros de tres estados, flechas de la cola.
 
+## Publicación (14/12/2026)
+
+- Nombre público: **Yomu** (antes Yomu-Mihon). Mihon es Apache-2.0 y su sección 6 no concede el uso
+  de la marca; su FAQ advierte sobre proyectos que usan el nombre. «Mihon» solo aparece para
+  describir la compatibilidad.
+- Versiones: etiquetas v0.1.0, v0.2.0 y v0.3.0 con secciones en `CHANGELOG.md`. Para una versión nueva:
+  mover «Sin publicar» a la versión, subir `$product` en `tools/build-windows.ps1`, compilar,
+  empaquetar `Yomu-<v>-windows-x64.zip` (carpeta raíz `Yomu`) con su `.sha256` y crear la release.
+- La historia se reescribió antes de publicar para quitar rutas y datos personales; copia previa en
+  `extras/repo-antes-de-limpiar-historia.bundle` (fuera del repositorio).
+- Datos: `YOMU_DATA_DIR` > `datos` junto al exe (portable) > `..\work\datos-cliente` > última biblioteca
+  (`%LOCALAPPDATA%\Yomu\biblioteca.txt`) > `%LOCALAPPDATA%\Yomu\datos`.
+- Cloudflare: en LectorTmo.online la casilla vuelve a aparecer en bucle con el navegador del motor.
+  El botón y la ventana funcionan; superar la verificación depende del sitio.
+- `work/publicacion/publicar.ps1` crea el repositorio público, sube la historia, las etiquetas y las
+  releases. Necesita `gh auth login` hecho por el usuario.
+
 ## Pendientes, por orden
 
 1. HECHO: procesos y cierre verificados.
