@@ -63,7 +63,7 @@ async function run() {
     let row = chapters.find((item) => item.id === first.id);
     assert.equal(row.lastPageRead, 2);
     assert.equal(row.read, false);
-    const history = await ok(request(base, "history"), "historial");
+    const history = (await ok(request(base, "history"), "historial")).rows;
     assert.ok(history.some((item) => item.manga.id === work.id && item.id === first.id), "El historial registra la lectura");
     await ok(post(base, "progress", { chapter:first.id, page:5, finished:true }), "progreso final");
     library = await ok(request(base, "library"), "biblioteca");
@@ -106,7 +106,7 @@ async function run() {
     } while (status.running && Date.now() < until);
     assert.equal(status.running, false, "La actualización termina");
     evidence.update = status;
-    const updates = await ok(request(base, "updates"), "novedades");
+    const updates = (await ok(request(base, "updates"), "novedades")).rows;
     assert.ok(Array.isArray(updates));
     evidence.updates = updates.length;
 

@@ -107,7 +107,7 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   defecto de Suwayomi omiten títulos con capítulos sin leer, y por eso la actualización de la
   biblioteca de la prueba funcional encontraba 0 títulos.
 - Pendiente de la revisión: hallazgo 6, paginar las consultas de biblioteca y descargas
-  (respuesta de más de 2 MiB con bibliotecas enormes). No se tocó.
+  (respuesta de más de 2 MiB con bibliotecas enormes). HECHO el 14/12/2026: consultas por bloques.
 - Pruebas: 16 unitarias; `funciones.cjs` cubre los ajustes del motor. Commit `148bd76`.
 - Candidata `work/candidata-v020-148bd76` (`0.2.0-dev.1+148bd76b3b15`); la anterior se archivó en
   `extras/candidata-v020-f58ac82`. Revisada en la ventana real: la sección nueva carga los
@@ -145,6 +145,17 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   biblioteca y descargas, respaldos y restauración, filtros de tres estados, actualización por categorías,
   preferencias por serie, recorte de márgenes, precarga del capítulo siguiente, cola reordenable.
   Las demás operaciones del motor que cita deben confirmarse por introspección GraphQL antes de usarlas.
+
+- Paginación (14/12/2026). `ReaderApi.pages_of` lee conexiones GraphQL en bloques (`first`/`offset` +
+  `pageInfo.hasNextPage`) porque el cliente del motor rechaza respuestas de más de 2 MiB. Biblioteca y
+  descargas leen todo por bloques de 200. Novedades devuelve `{rows, next}` (bloques de 100, `start=`);
+  historial devuelve `{rows, more}` con `limit=` (60 por defecto, hasta 5000): un barrido ligero
+  (`id manga{id}`, bloques de 1000) elige la última lectura de cada título y luego una consulta
+  `id: {in: [...]}` trae los datos. La UI carga más al llegar al final y dibuja la biblioteca en bloques
+  de 120 tarjetas. Prueba: `tests/biblioteca-grande.cjs` (230 títulos, 75 leídos).
+- Límite del motor encontrado: con 1000 series en la fuente local, la primera página de «Archivos
+  locales» supera los 45 s y vuelve a fallar al reintentar (cada intento sigue trabajando en el motor).
+  Con 230 series responde al momento. Pendiente investigar (índice propio o tiempo de espera mayor).
 
 ## Pendientes, por orden
 

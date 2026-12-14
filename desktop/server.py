@@ -272,14 +272,28 @@ class ReaderApi:
         return result
 
     # ----- library --------------------------------------------------------
+    # ----- paging -------------------------------------------------------------
+    # The engine client refuses answers over 2 MiB, so big collections are read in blocks.
+    def pages_of(self, root, args, fields, size=200, start=0):
+        """Yield (offset, node) for every node of a connection, one block at a time."""
+        offset = start
+        while True:
+            query = ("query ($first: Int!, $offset: Int!) { " + root + "(" + args
+                     + (", " if args else "") + "first: $first, offset: $offset) { nodes { "
+                     + fields + " } pageInfo { hasNextPage } } }")
+            block = self.engine.graphql(query, {"first": size, "offset": offset}, timeout=30)[root]
+            for index, node in enumerate(block["nodes"]):
+                yield offset + index, node
+            if not block["pageInfo"]["hasNextPage"] or not block["nodes"]:
+                return
+            offset += len(block["nodes"])
+
     def library(self):
-        data = self.engine.graphql(
-            "{ categories { nodes { id name order default } } "
-            "mangas(condition: {inLibrary: true}) { nodes { " + LIBRARY_FIELDS + " } } }",
-            timeout=30,
-        )
+        categories = self.engine.graphql("{ categories { nodes { id name order default } } }",
+                                         timeout=30)["categories"]["nodes"]
         mangas = []
-        for row in data["mangas"]["nodes"]:
+        for _offset, row in self.pages_of("mangas", "condition: {inLibrary: true}, order: [{by: ID}]",
+                                          LIBRARY_FIELDS):
             self.cover_for(row)
             mangas.append({
                 "id": row["id"], "title": row["title"], "cover": row.get("cover"),
@@ -293,7 +307,7 @@ class ReaderApi:
                 "lastFetchedAt": as_int((row.get("latestFetchedChapter") or {}).get("fetchedAt")),
                 "lastUploadAt": as_int((row.get("latestUploadedChapter") or {}).get("uploadDate")),
             })
-        categories = sorted(data["categories"]["nodes"], key=lambda row: row["order"])
+        categories = sorted(categories, key=lambda row: row["order"])
         return {"categories": categories, "mangas": mangas}
 
     def set_in_library(self, manga, value):
@@ -448,16 +462,14 @@ class ReaderApi:
         return {"pages": page_urls, "chapter": info}
 
     # ----- updates and history -------------------------------------------
-    def updates(self):
-        data = self.engine.graphql(
-            """{ chapters(filter: {inLibrary: {equalTo: true}},
-                          order: [{by: FETCHED_AT, byType: DESC}, {by: SOURCE_ORDER, byType: DESC}],
-                          first: 400) {
-                nodes { """ + CHAPTER_FIELDS + """ manga { id title thumbnailUrl inLibraryAt } } } }""",
-            timeout=30,
-        )["chapters"]["nodes"]
+    def updates(self, start=0, limit=100):
+        """One block of news, newest first; "next" is where the following block starts."""
         rows = []
-        for chapter in data:
+        chapters = self.pages_of(
+            "chapters", "filter: {inLibrary: {equalTo: true}}, "
+            "order: [{by: FETCHED_AT, byType: DESC}, {by: SOURCE_ORDER, byType: DESC}]",
+            CHAPTER_FIELDS + " manga { id title thumbnailUrl inLibraryAt }", start=start)
+        for offset, chapter in chapters:
             manga = self.cover_for(dict(chapter.pop("manga")))
             # Like Mihon, chapters fetched while adding a title are not news.
             if as_int(chapter.get("fetchedAt")) <= as_int(manga.get("inLibraryAt")) + 2:
@@ -465,30 +477,45 @@ class ReaderApi:
             row = self.chapter_row(chapter)
             row["manga"] = {"id": manga["id"], "title": manga["title"], "cover": manga.get("cover")}
             rows.append(row)
-            if len(rows) >= 250:
-                break
-        return rows
+            if len(rows) >= limit:
+                chapters.close()
+                return {"rows": rows, "next": offset + 1}
+        return {"rows": rows, "next": None}
 
-    def history(self):
-        data = self.engine.graphql(
-            """{ chapters(filter: {lastReadAt: {greaterThan: "0"}},
-                          order: [{by: LAST_READ_AT, byType: DESC}], first: 400) {
-                nodes { """ + CHAPTER_FIELDS + """ manga { id title thumbnailUrl } } } }""",
-            timeout=30,
-        )["chapters"]["nodes"]
-        seen = set()
-        rows = []
-        for chapter in data:
-            manga = self.cover_for(dict(chapter.pop("manga")))
-            if manga["id"] in seen:
+    def history(self, limit=60):
+        """The latest read chapter of the `limit` most recently read titles.
+
+        A light scan finds them (a title's first hit is its latest read), then one query
+        loads their details, so long reading streaks of one title no longer push others out."""
+        chosen = {}
+        scan = self.pages_of("chapters", 'filter: {lastReadAt: {greaterThan: "0"}}, '
+                             "order: [{by: LAST_READ_AT, byType: DESC}, {by: ID, byType: DESC}]",
+                             "id manga { id }", size=1000)
+        more = False
+        for _offset, chapter in scan:
+            manga = chapter["manga"]["id"]
+            if manga in chosen:
                 continue
-            seen.add(manga["id"])
-            row = self.chapter_row(chapter)
-            row["manga"] = {"id": manga["id"], "title": manga["title"], "cover": manga.get("cover")}
-            rows.append(row)
-            if len(rows) >= 150:
+            if len(chosen) >= limit:
+                more = True
+                scan.close()
                 break
-        return rows
+            chosen[manga] = chapter["id"]
+        order = {chapter: index for index, chapter in enumerate(chosen.values())}
+        rows = []
+        ids = list(order)
+        for begin in range(0, len(ids), 500):
+            data = self.engine.graphql(
+                """query ($ids: [Int!]) { chapters(filter: {id: {in: $ids}}) {
+                    nodes { """ + CHAPTER_FIELDS + """ manga { id title thumbnailUrl } } } }""",
+                {"ids": ids[begin:begin + 500]}, timeout=30)["chapters"]["nodes"]
+            for chapter in data:
+                manga = self.cover_for(dict(chapter.pop("manga")))
+                row = self.chapter_row(chapter)
+                row["manga"] = {"id": manga["id"], "title": manga["title"], "cover": manga.get("cover")}
+                rows.append(row)
+        rows.sort(key=lambda row: order.get(row["id"], len(order)))
+        return {"rows": rows, "more": more}
 
     def update_library(self):
         self.engine.graphql(
@@ -573,12 +600,9 @@ class ReaderApi:
 
     # ----- downloads ------------------------------------------------------
     def downloaded(self):
-        data = self.engine.graphql("""{
-            chapters(condition: {isDownloaded: true}, order: [{by: ID, byType: DESC}]) {
-                nodes { """ + CHAPTER_FIELDS + """ manga { id title thumbnailUrl } } }
-        }""", timeout=30)
         rows = []
-        for chapter in data["chapters"]["nodes"]:
+        for _offset, chapter in self.pages_of("chapters", "condition: {isDownloaded: true}, order: [{by: ID, byType: DESC}]",
+                                              CHAPTER_FIELDS + " manga { id title thumbnailUrl }"):
             manga = self.cover_for(dict(chapter.pop("manga")))
             row = self.chapter_row(chapter)
             row["manga"] = {"id": manga["id"], "title": manga["title"], "cover": manga.get("cover")}
@@ -970,9 +994,9 @@ class ReaderHandler(BaseHTTPRequestHandler):
             elif route == "client/pages":
                 result = api.chapter_pages(bounded_id(one("chapter"), minimum=1))
             elif route == "client/updates":
-                result = api.updates()
+                result = api.updates(bounded_id(one("start", "0"), minimum=0), bounded_id(one("limit", "100"), 500, minimum=1))
             elif route == "client/history":
-                result = api.history()
+                result = api.history(bounded_id(one("limit", "60"), 5000, minimum=1))
             elif route == "client/update-status":
                 result = api.update_status()
             elif route == "client/downloads":

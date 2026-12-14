@@ -444,6 +444,7 @@ async function renderLibrary(page, _args, alive) {
   page.querySelector(".center")?.replaceWith(grid);
 
   function draw() {
+    stopGridWatch();
     const { categories, mangas } = data;
     const used = new Set(mangas.flatMap((manga) => manga.categories.length ? manga.categories : [0]));
     const visible = categories.filter((category) => category.id !== 0 || used.has(0) || categories.length === 1);
@@ -488,8 +489,26 @@ async function renderLibrary(page, _args, alive) {
       grid.style.display = "block";
       return;
     }
-    fill(grid, ...rows.map((manga, index) => libraryCard(manga, index)));
+    // Big libraries are drawn in blocks as the user scrolls, so opening the tab stays quick.
+    const block = 120;
+    let shown = Math.min(rows.length, Math.max(block, grid.childElementCount));
+    fill(grid, ...rows.slice(0, shown).map((manga, index) => libraryCard(manga, index)));
+    const sentinel = el("div", { class: "grid-sentinel" });
+    if (shown < rows.length) {
+      grid.after(sentinel);
+      const watcher = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        const end = Math.min(rows.length, shown + block);
+        grid.append(...rows.slice(shown, end).map((manga, index) => libraryCard(manga, shown + index)));
+        shown = end;
+        if (shown >= rows.length) { watcher.disconnect(); sentinel.remove(); }
+      }, { rootMargin: "800px" });
+      watcher.observe(sentinel);
+      stopGridWatch = () => { watcher.disconnect(); sentinel.remove(); };
+    }
   }
+  let stopGridWatch = () => {};
+  onLeave(() => stopGridWatch());
 
   function libraryCard(manga, index) {
     const badges = settings.libraryBadges ? el("div", { class: "badges" },
@@ -1053,8 +1072,8 @@ async function renderUpdates(page, _args, alive) {
   page.append(topbar("Novedades", updateButton));
   const body = el("div", {}, loading());
   page.append(body);
-  let rows;
-  try { rows = await api.get("updates"); } catch (error) { fill(body, errorBox(error, () => route())); return; }
+  let rows, next;
+  try { ({ rows, next } = await api.get("updates")); } catch (error) { fill(body, errorBox(error, () => route())); return; }
   if (!alive()) return;
   if (!rows.length) {
     fill(body, empty("(｡･ω･｡)", "No hay capítulos nuevos todavía. Actualiza la biblioteca para buscar novedades de tus títulos."));
@@ -1062,6 +1081,19 @@ async function renderUpdates(page, _args, alive) {
   }
   localStorage.setItem("yomu.updatesSeen", String(Math.max(...rows.map((row) => row.fetchedAt))));
   refreshBadges();
+  async function more(button) {
+    button.disabled = true;
+    try {
+      const block = await api.get("updates", { start: next });
+      if (!alive()) return;
+      rows = rows.concat(block.rows);
+      next = block.next;
+      const top = document.scrollingElement.scrollTop;
+      draw();
+      document.scrollingElement.scrollTop = top;
+    } catch (error) { button.disabled = false; toast(error.message, true); }
+  }
+  function draw() {
   const groups = groupBy(rows, (row) => dayLabel(row.fetchedAt));
   fill(body, ...groups.map(([label, items]) => [
     el("h2", { class: "list-section", text: label }),
@@ -1074,7 +1106,21 @@ async function renderUpdates(page, _args, alive) {
         try { await api.post("download", { ids: [row.id] }); toast("Capítulo en cola."); } catch (error) { button.disabled = false; toast(error.message, true); }
       }),
     }))),
-  ]));
+  ]), next == null ? null : loadMore("Cargar novedades anteriores", more));
+  }
+  draw();
+}
+
+// A button that also clicks itself when it scrolls into view, so long lists keep flowing.
+function loadMore(text, action) {
+  const button = el("button", { class: "btn", type: "button", text, onclick: () => action(button) });
+  const holder = el("div", { class: "load-more" }, button);
+  const watcher = new IntersectionObserver((entries) => {
+    if (!holder.isConnected) { watcher.disconnect(); return; }
+    if (entries.some((entry) => entry.isIntersecting) && !button.disabled) { watcher.disconnect(); action(button); }
+  }, { rootMargin: "400px" });
+  requestAnimationFrame(() => { if (holder.isConnected) watcher.observe(holder); });
+  return holder;
 }
 
 function chapterListRow(row, { sub, action, title, child = false }) {
@@ -1111,13 +1157,26 @@ async function renderHistory(page, _args, alive) {
   let query = "";
   const body = el("div", {}, loading());
   page.append(topbar("Historial", searchBox("Buscar en el historial", "", (value) => { query = value.trim().toLocaleLowerCase(); draw(); })), body);
-  let rows;
-  try { rows = await api.get("history"); } catch (error) { fill(body, errorBox(error, () => route())); return; }
+  let rows, more, limit = 60;
+  try { ({ rows, more } = await api.get("history", { limit })); } catch (error) { fill(body, errorBox(error, () => route())); return; }
   if (!alive()) return;
+  async function loadOlder(button) {
+    button.disabled = true;
+    try {
+      const block = await api.get("history", { limit: limit + 60 });
+      if (!alive()) return;
+      limit += 60;
+      ({ rows, more } = block);
+      const top = document.scrollingElement.scrollTop;
+      draw();
+      document.scrollingElement.scrollTop = top;
+    } catch (error) { button.disabled = false; toast(error.message, true); }
+  }
   function draw() {
     const items = rows.filter((row) => !query || row.manga.title.toLocaleLowerCase().includes(query));
+    const older = more ? loadMore(query ? "Buscar en lecturas anteriores" : "Cargar lecturas anteriores", loadOlder) : null;
     if (!items.length) {
-      fill(body, empty("(´-ω-`)", rows.length ? "Ningún título coincide." : "Aún no has leído nada. Lo que leas aparecerá aquí."));
+      fill(body, empty("(´-ω-`)", rows.length ? "Ningún título coincide." : "Aún no has leído nada. Lo que leas aparecerá aquí."), older);
       return;
     }
     fill(body, ...groupBy(items, (row) => dayLabel(row.lastReadAt)).map(([label, group]) => [
@@ -1133,7 +1192,7 @@ async function renderHistory(page, _args, alive) {
           }),
         });
       })),
-    ]));
+    ]), older);
   }
   draw();
 }
@@ -1745,7 +1804,7 @@ function refreshQueueBadge(status) {
 
 async function refreshBadges() {
   try {
-    const [rows, status] = await Promise.all([api.get("updates"), api.get("queue")]);
+    const [{ rows }, status] = await Promise.all([api.get("updates"), api.get("queue")]);
     const seen = Number(localStorage.getItem("yomu.updatesSeen") || 0);
     const fresh = rows.filter((row) => row.fetchedAt > seen && !row.read).length;
     const badge = document.getElementById("updates-badge");
