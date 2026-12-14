@@ -14,9 +14,17 @@ Lector de manga de escritorio para Windows 10/11 x64, pensado para leer cómodo 
 - Portadas propias, que viajan dentro del respaldo.
 - Verificación manual de fuentes con Cloudflare en el navegador integrado del motor.
 
-## Descargar
+## Descargar e instalar
 
-Las versiones están en [Releases](../../releases). Descarga el `.zip`, descomprímelo y abre `Yomu.exe`. Necesita el runtime de WebView2, que Windows 10/11 ya trae. Los datos se guardan en `..\work\datos-cliente` respecto a la carpeta del programa, o en la ruta de la variable `YOMU_DATA_DIR`.
+1. Entra en [Releases](../../releases) y descarga `Yomu-<versión>-windows-x64.zip`.
+2. Descomprímelo donde quieras (por ejemplo `Documentos\Yomu`) y abre `Yomu.exe`.
+3. En **Explorar → Extensiones**, agrega el repositorio de extensiones que uses e instala tus fuentes. También puedes importar CBZ o carpetas de capítulos, o restaurar un respaldo de Mihon en **Más → Datos y respaldos**.
+
+Requisitos: Windows 10 u 11 de 64 bits y el runtime de WebView2 (Windows ya lo trae). No necesita instalar Java ni Python: van dentro del paquete.
+
+**Dónde se guardan tus datos.** En `%LOCALAPPDATA%\Yomu\datos`. Si mueves la carpeta del programa, Yomu sigue usando la misma biblioteca. Para un uso **portable** (en un pendrive, por ejemplo), crea una carpeta `datos` junto a `Yomu.exe` y la biblioteca quedará ahí. Para otra ruta, define la variable de entorno `YOMU_DATA_DIR`.
+
+**Actualizar.** Descarga la versión nueva y reemplaza la carpeta del programa. Tu biblioteca no se toca. Antes de actualizar conviene crear un respaldo en **Más → Datos y respaldos**.
 
 El historial de cambios por versión está en [CHANGELOG.md](CHANGELOG.md).
 

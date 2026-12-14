@@ -2,6 +2,8 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones según [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
 ## [0.3.0] - 2026-12-14
 
 El proyecto se llamaba «Yomu-Mihon». Pasa a llamarse **Yomu** para no usar la marca de Mihon.
@@ -16,6 +18,7 @@ El proyecto se llamaba «Yomu-Mihon». Pasa a llamarse **Yomu** para no usar la 
 - Filtros de biblioteca de tres estados, actualizar por categoría, ocultar capítulos repetidos.
 - Cola de descargas reordenable y opción «Borrar al terminar de leer».
 - Una sola instancia por carpeta de datos. La ventana recuerda tamaño, posición y monitor.
+- Datos en `%LOCALAPPDATA%\Yomu\datos`, modo portable con una carpeta `datos` junto al programa y la biblioteca se recuerda aunque se mueva la carpeta.
 - Aviso si falta la carpeta de datos. Logo e icono propios.
 
 ### Cambiado

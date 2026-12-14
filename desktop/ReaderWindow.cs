@@ -23,7 +23,55 @@ internal sealed class ReaderWindow : Form
     private bool canClose;
 
     private readonly string data;
-    private readonly bool dataFromEnvironment;
+    private readonly string lostLibrary;
+
+    private static string AppFolder
+    {
+        get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Yomu"); }
+    }
+
+    // Where the library lives, first match wins:
+    //   1. YOMU_DATA_DIR;  2. portable: a "datos" folder or "portable.txt" next to Yomu.exe;
+    //   3. the development layout ..\work\datos-cliente, if it exists;
+    //   4. the library used last time (remembered in %LOCALAPPDATA%\Yomu\biblioteca.txt), so moving
+    //      the program folder keeps it;  5. %LOCALAPPDATA%\Yomu\datos.
+    // "lost" names a remembered library that is gone (deleted, or on a disconnected drive);
+    // it is null when the path came from YOMU_DATA_DIR or portable mode.
+    private static string ResolveDataFolder(out string lost)
+    {
+        lost = null;
+        string root = AppDomain.CurrentDomain.BaseDirectory;
+        string fromEnvironment = Environment.GetEnvironmentVariable("YOMU_DATA_DIR");
+        if (!String.IsNullOrWhiteSpace(fromEnvironment))
+            return Path.GetFullPath(fromEnvironment);
+        string portable = Path.Combine(root, "datos");
+        if (Directory.Exists(portable) || File.Exists(Path.Combine(root, "portable.txt")))
+            return Path.GetFullPath(portable);
+        lost = "";
+        string chosen = null;
+        string development = Path.GetFullPath(Path.Combine(root, "..", "work", "datos-cliente"));
+        string memo = Path.Combine(AppFolder, "biblioteca.txt");
+        string remembered = null;
+        try { remembered = File.ReadAllText(memo).Trim(); } catch (Exception) { }
+        if (Directory.Exists(development))
+            chosen = development;
+        else if (!String.IsNullOrEmpty(remembered) && Directory.Exists(remembered))
+            chosen = remembered;
+        else
+        {
+            chosen = Path.Combine(AppFolder, "datos");
+            if (!String.IsNullOrEmpty(remembered) && !String.Equals(remembered, chosen, StringComparison.OrdinalIgnoreCase))
+                lost = remembered;
+        }
+        try
+        {
+            Directory.CreateDirectory(AppFolder);
+            if (lost.Length == 0)
+                File.WriteAllText(memo, chosen);
+        }
+        catch (Exception) { }
+        return chosen;
+    }
 
     [DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int processId);
@@ -35,11 +83,8 @@ internal sealed class ReaderWindow : Form
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        string data = Environment.GetEnvironmentVariable("YOMU_DATA_DIR");
-        bool fromEnvironment = !String.IsNullOrWhiteSpace(data);
-        if (!fromEnvironment)
-            data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "work", "datos-cliente");
-        data = Path.GetFullPath(data);
+        string lost;
+        string data = ResolveDataFolder(out lost);
 
         // One window per data folder: a second launch brings the open one to the front instead of
         // fighting over the same library (two engines on one database fail and skew measurements).
@@ -61,14 +106,14 @@ internal sealed class ReaderWindow : Form
                 return;
             }
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Yomu-mostrar-" + key))
-                Application.Run(new ReaderWindow(data, fromEnvironment, show));
+                Application.Run(new ReaderWindow(data, lost, show));
         }
     }
 
-    private ReaderWindow(string data, bool dataFromEnvironment, EventWaitHandle show)
+    private ReaderWindow(string data, string lostLibrary, EventWaitHandle show)
     {
         this.data = data;
-        this.dataFromEnvironment = dataFromEnvironment;
+        this.lostLibrary = lostLibrary;
         var watcher = new Thread(() => {
             try
             {
@@ -100,16 +145,20 @@ internal sealed class ReaderWindow : Form
         try
         {
             string root = AppDomain.CurrentDomain.BaseDirectory;
-            if (!Directory.Exists(data) && !dataFromEnvironment &&
-                MessageBox.Show(this, "No se encontró la carpeta de datos:\n\n" + data +
-                    "\n\nSi moviste la carpeta del programa, tu biblioteca quedó en la ubicación anterior. " +
-                    "¿Crear una biblioteca nueva y vacía aquí?", "Yomu",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            if (!String.IsNullOrEmpty(lostLibrary))
             {
-                canClose = true;
-                Close();
-                return;
+                if (MessageBox.Show(this, "No se encuentra tu biblioteca anterior:\n\n" + lostLibrary +
+                        "\n\nSi está en un disco desconectado, conéctalo y vuelve a abrir Yomu. " +
+                        "¿Empezar una biblioteca nueva en\n" + data + "?", "Yomu",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                {
+                    canClose = true;
+                    Close();
+                    return;
+                }
+                try { File.WriteAllText(Path.Combine(AppFolder, "biblioteca.txt"), data); } catch (Exception) { }
             }
+            Directory.CreateDirectory(data);
             dataDir = data;
             string python = Path.Combine(root, "python", "python.exe");
             string motor = Path.Combine(root, "runtime", "suwayomi");
