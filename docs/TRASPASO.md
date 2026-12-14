@@ -108,7 +108,10 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   biblioteca de la prueba funcional encontraba 0 títulos.
 - Pendiente de la revisión: hallazgo 6, paginar las consultas de biblioteca y descargas
   (respuesta de más de 2 MiB con bibliotecas enormes). No se tocó.
-- Pruebas: 16 unitarias; `funciones.cjs` cubre los ajustes del motor.
+- Pruebas: 16 unitarias; `funciones.cjs` cubre los ajustes del motor. Commit `148bd76`.
+- Candidata `work/candidata-v020-148bd76` (`0.2.0-dev.1+148bd76b3b15`); la anterior se archivó en
+  `extras/candidata-v020-f58ac82`. Revisada en la ventana real: la sección nueva carga los
+  valores del motor y un cambio persiste al volver a Más.
 
 ## Pendientes, por orden
 
