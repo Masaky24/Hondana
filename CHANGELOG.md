@@ -5,6 +5,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 ## [Sin publicar]
 
 ### Añadido
+- Ajustes propios por título: ajuste de página, doble página, portada sola, ancho de la tira, recorte y fondo se pueden guardar solo para una serie («Ajustes propios para este título» en el lector).
+- Saltar capítulos filtrados: al pasar de capítulo, el lector respeta los filtros de la lista (sin leer, descargados, con marcador). Se puede desactivar en Más → Lector.
+- Distribuciones de zonas de toque: Lados, En L, Tipo Kindle y Bordes, con guía visual.
 - Recortar bordes: quita los márgenes blancos o negros de las páginas escaneadas. En webtoon solo los laterales. Se activa en el lector o en Más → Lector.
 - Instalador para Windows (`tools/build-installer.ps1`, Inno Setup): sin administrador, accesos en Inicio y escritorio, desinstalación desde Aplicaciones sin borrar la biblioteca.
 

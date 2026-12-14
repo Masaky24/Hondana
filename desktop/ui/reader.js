@@ -10,6 +10,8 @@ export const MODES = {
 };
 export const FITS = { screen: "Ajustar a pantalla", width: "Ajustar al ancho", height: "Ajustar al alto", original: "Tamaño original" };
 const PAGED = new Set(["rtl", "ltr", "vertical"]);
+// Settings a title can keep for itself ("Ajustes propios para este título"); the rest stay general.
+export const SERIES_KEYS = ["fit", "doublePage", "doubleOffset", "webtoonWidth", "cropBorders", "cropBordersWebtoon", "background"];
 const KEEP_IMAGES = 10;
 
 const byId = (id) => document.getElementById(id);
@@ -171,6 +173,25 @@ class PageCache {
   }
 }
 
+// Tap layouts, after Mihon's: -1 previous, 1 next, 0 menu. x and y are 0..1 in reading order
+// (a right-to-left book is mirrored before asking).
+export const TAP_LAYOUTS = { auto: "Automático", sides: "Lados", l: "En L", kindle: "Tipo Kindle", edge: "Bordes" };
+export function tapZone(layout, x, y) {
+  const left = x < 1 / 3, right = x > 2 / 3, top = y < 1 / 3, bottom = y > 2 / 3;
+  switch (layout) {
+    case "l": return top || (left && !bottom) ? -1 : bottom || (right && !top) ? 1 : 0;
+    case "kindle": return top ? 0 : left ? -1 : 1;
+    case "edge": return left || right ? 1 : bottom ? -1 : 0;
+    default: return left ? -1 : right ? 1 : 0;
+  }
+}
+
+function pickSeries(source) {
+  const out = {};
+  for (const key of SERIES_KEYS) if (source[key] !== undefined) out[key] = source[key];
+  return out;
+}
+
 /* ------------------------------------------------------------------ */
 export function openReader(options) {
   closeReader(true);
@@ -188,12 +209,16 @@ export function closeReader(silent = false) {
 export function readerOpen() { return Boolean(session); }
 
 class ReaderSession {
-  constructor({ api, manga, chapters, chapterId, settings, mode, onClose, onSettings, onMode, toast, verifyButton }) {
+  constructor({ api, manga, chapters, chapterId, settings, mode, own, onClose, onSettings, onMode, onOwn, toast, verifyButton }) {
     this.api = api;
     this.verifyButton = verifyButton || (() => null);
     this.manga = manga;
     this.chapters = chapters.slice().sort((a, b) => a.sourceOrder - b.sourceOrder);
-    this.settings = settings;
+    // global: the app-wide values; own: this title's overrides, or null when it follows them.
+    this.global = { ...settings };
+    this.own = own && typeof own === "object" ? pickSeries(own) : null;
+    this.settings = { ...this.global, ...(this.own || {}) };
+    this.onOwn = onOwn;
     this.mode = MODES[mode] ? mode : settings.readerMode;
     this.onClose = onClose;
     this.onSettings = onSettings;
@@ -692,15 +717,45 @@ class ReaderSession {
   }
 
   updateSetting(key, value) {
+    const before = { ...this.settings };
     this.settings[key] = value;
-    this.onSettings?.({ [key]: value });
+    if (this.own && SERIES_KEYS.includes(key)) {
+      this.own[key] = value;
+      this.onOwn?.({ ...this.own });
+    } else {
+      this.global[key] = value;
+      this.onSettings?.({ [key]: value });
+    }
+    this.settingsChanged(before, key);
+  }
+
+  // Switches between this title's own settings and the general ones.
+  setOwn(enabled) {
+    const before = { ...this.settings };
+    if (enabled) {
+      this.own = pickSeries(this.settings);       // start from what is on screen now
+      this.onOwn?.({ ...this.own });
+      this.renderSheet();
+      return;
+    }
+    this.own = null;
+    this.onOwn?.(null);
+    this.settings = { ...this.global };
+    const changed = SERIES_KEYS.filter((key) => before[key] !== this.settings[key]);
+    if (!changed.length) { this.renderSheet(); return; }
+    this.settingsChanged(before, ...changed);
+  }
+
+  settingsChanged(before, ...keys) {
+    if (keys.includes("fit")) this.zoom = 1;
     this.applyLook();
-    if (["fit", "doublePage", "doubleOffset"].includes(key) && PAGED.has(this.mode) && this.pages.length) this.renderPaged(this.index);
-    if (key === "webtoonWidth") this.applyZoom();
-    if (key === "fit") this.zoom = 1;
-    if (key === (PAGED.has(this.mode) ? "cropBorders" : "cropBordersWebtoon")) this.reloadPages();
+    const crop = PAGED.has(this.mode) ? "cropBorders" : "cropBordersWebtoon";
+    if (keys.includes(crop) && before[crop] !== this.settings[crop]) { this.reloadPages(); this.renderSheet(); return; }
+    if (keys.some((key) => ["fit", "doublePage", "doubleOffset"].includes(key)) && PAGED.has(this.mode) && this.pages.length) this.renderPaged(this.index);
+    if (keys.includes("webtoonWidth")) this.applyZoom();
     this.renderSheet();
   }
+
 
   /* ---------------- menu & sheet ---------------- */
   setMenu(shown) {
@@ -740,7 +795,13 @@ class ReaderSession {
     };
     const width = el("input", { type: "range", min: "30", max: "100", step: "5", value: String(this.settings.webtoonWidth), "aria-label": "Ancho de la tira" });
     width.addEventListener("input", () => this.updateSetting("webtoonWidth", Number(width.value)));
+    const own = el("input", { type: "checkbox", class: "switch", "aria-label": "Ajustes propios para este título" });
+    own.checked = Boolean(this.own);
+    own.addEventListener("change", () => this.setOwn(own.checked));
     fill(sheet, 
+      el("label", { class: "setting own-settings" }, el("span", {},
+        el("strong", { text: "Ajustes propios para este título" }),
+        el("small", { text: this.own ? "Ajuste, doble página, recorte y fondo se guardan solo para este título." : "Desactivado: usa los ajustes generales del lector." })), own),
       el("h3", { text: "Modo de lectura · este título" }),
       chips(MODES, this.mode, (mode) => this.setMode(mode)),
       PAGED.has(this.mode) ? [
@@ -757,7 +818,9 @@ class ReaderSession {
       chips({ black: "Negro", gray: "Gris", white: "Blanco" }, this.settings.background, (value) => this.updateSetting("background", value)),
       el("h3", { text: "General" }),
       toggle("Número de página", "pageNumber"),
-      toggle("Zonas de toque", "tapZones", "Clic a los lados para pasar página; al centro para el menú."),
+      toggle("Zonas de toque", "tapZones", "Clic en las zonas para pasar página; el resto abre el menú."),
+      this.settings.tapZones ? [el("h3", { text: "Distribución de zonas" }),
+        chips(TAP_LAYOUTS, TAP_LAYOUTS[this.settings.tapLayout] ? this.settings.tapLayout : "auto", (value) => { this.updateSetting("tapLayout", value); this.showTapGuide(); })] : null,
       toggle("Ocultar controles solos", "autoHideMenu", "Desaparecen tras 3 s sin usarlos o al pasar de página."),
       toggle("Invertir zonas", "invertTaps"),
       toggle("Animar desplazamiento", "animate"),
@@ -765,15 +828,28 @@ class ReaderSession {
     );
   }
 
+  // "Automático": the L layout for vertical readers, sides for paged ones (Mihon's defaults).
+  tapLayout() {
+    const layout = TAP_LAYOUTS[this.settings.tapLayout] ? this.settings.tapLayout : "auto";
+    if (layout !== "auto") return layout;
+    return !PAGED.has(this.mode) || this.mode === "vertical" ? "l" : "sides";
+  }
+
+  // Draws the active layout on a 3 x 3 grid for a moment.
   showTapGuide() {
-    const vertical = !PAGED.has(this.mode) || this.mode === "vertical";
-    const invert = this.settings.invertTaps !== (this.mode === "rtl");
-    const guide = el("div", { class: "tap-guide" },
-      el("div", { class: invert ? "next" : "prev", text: vertical ? "Arriba" : invert ? "Siguiente" : "Anterior" }),
-      el("div", { class: "menu-zone", text: "Menú" }),
-      el("div", { class: invert ? "prev" : "next", text: vertical ? "Abajo" : invert ? "Anterior" : "Siguiente" }));
+    const layout = this.tapLayout();
+    const names = { "-1": ["prev", "Anterior"], 0: ["menu-zone", "Menú"], 1: ["next", "Siguiente"] };
+    const cells = [];
+    for (let row = 0; row < 3; row++) for (let col = 0; col < 3; col++) {
+      const x = (col + 0.5) / 3, y = (row + 0.5) / 3;
+      let zone = tapZone(layout, this.mode === "rtl" ? 1 - x : x, y);
+      if (this.settings.invertTaps) zone = -zone;
+      const [kind, label] = names[zone];
+      cells.push(el("div", { class: kind, text: label }));
+    }
+    const guide = el("div", { class: "tap-guide" }, cells);
     root.append(guide);
-    setTimeout(() => guide.remove(), 1600);
+    setTimeout(() => guide.remove(), 1800);
   }
 
   /* ---------------- input ---------------- */
@@ -925,16 +1001,7 @@ class ReaderSession {
     const x = (event.clientX - rect.left) / rect.width;
     const y = (event.clientY - rect.top) / rect.height;
     if (!this.settings.tapZones) return this.toggleMenu();
-    const vertical = !PAGED.has(this.mode) || this.mode === "vertical";
-    let zone = 0;
-    if (vertical) {
-      // Mihon's default "L" layout for vertical readers.
-      if (y < 0.33 || (x < 0.33 && y < 0.66)) zone = -1;
-      else if (y > 0.66 || (x > 0.66 && y > 0.33)) zone = 1;
-    } else {
-      zone = x < 0.33 ? -1 : x > 0.66 ? 1 : 0;
-      if (this.mode === "rtl") zone = -zone;
-    }
+    let zone = tapZone(this.tapLayout(), this.mode === "rtl" ? 1 - x : x, y);
     if (this.settings.invertTaps) zone = -zone;
     if (zone === 0) return this.toggleMenu();
     if (root.dataset.menu === "shown") this.setMenu(false);

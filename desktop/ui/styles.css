@@ -450,7 +450,7 @@ img { display: block; }
 .sheet .chips .chip[aria-pressed="true"] { color: var(--accent); }
 .sheet .setting { padding: 8px 0; }
 .sheet .setting:hover { background: transparent; }
-.tap-guide { position: absolute; inset: 0; z-index: 2; display: grid; grid-template-columns: 1fr 1fr 1fr; pointer-events: none; animation: page-in .2s; }
+.tap-guide { position: absolute; inset: 0; z-index: 2; display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr 1fr; pointer-events: none; animation: page-in .2s; }
 .tap-guide div { display: grid; place-items: center; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000; }
 .tap-guide .prev { background: rgba(220, 90, 90, .35); }
 .tap-guide .menu-zone { background: rgba(90, 160, 220, .3); }

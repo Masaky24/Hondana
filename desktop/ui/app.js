@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-import { openReader, closeReader, readerOpen, MODES, FITS } from "./reader.js";
+import { openReader, closeReader, readerOpen, MODES, FITS, TAP_LAYOUTS } from "./reader.js";
 
 /* =================================================================== */
 /* Icons (own simple line set)                                          */
@@ -308,6 +308,8 @@ const DEFAULTS = {
   doubleOffset: true,
   cropBorders: false,
   cropBordersWebtoon: false,
+  skipFiltered: true,
+  tapLayout: "auto",
   background: "black",
   pageNumber: true,
   tapZones: true,
@@ -742,27 +744,43 @@ function hiddenDuplicates(chapters) {
   }
   return new Set(chapters.filter((c) => { const key = chapterKey(c); return key && best.get(key) !== c; }).map((c) => c.id));
 }
-function readerChapters(details) {
+// The chapter list's filters, shared by the list and by the reader's chapter sequence.
+function chapterPasses(c, prefs) {
+  return (!prefs.filter || prefs.filter === "all" || (prefs.filter === "unread" ? !c.read : c.read))
+    && (!prefs.downloaded || c.downloaded) && (!prefs.bookmarked || c.bookmarked);
+}
+
+// Chapters the reader moves through: repeated ones are hidden and, like Mihon's "Skip filtered
+// chapters", those the list's filters leave out are skipped. The chapter being opened always stays.
+function readerChapters(details, keepId) {
   let prefs = {};
   try { prefs = JSON.parse(details.meta?.["yomu.capitulos"] || "{}"); } catch { prefs = {}; }
-  if (prefs.duplicates === false) return details.chapters;
-  const hidden = hiddenDuplicates(details.chapters);
-  return details.chapters.filter((c) => !hidden.has(c.id));
+  if (!prefs || typeof prefs !== "object") prefs = {};
+  const hidden = prefs.duplicates === false ? new Set() : hiddenDuplicates(details.chapters);
+  const skip = settings.skipFiltered !== false;
+  return details.chapters.filter((c) => c.id === keepId || (!hidden.has(c.id) && (!skip || chapterPasses(c, prefs))));
 }
 
 function startReader(details, chapterId, after) {
   let meta = {};
   try { meta = JSON.parse(details.meta?.["yomu.lector"] || "{}"); } catch { meta = {}; }
-  const chapters = readerChapters(details);
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) meta = {};
+  const chapters = readerChapters(details, chapterId);
+  // yomu.lector holds this title's reader choices: {mode, ajustes} (ajustes only when it has its own).
+  const saveMeta = (patch) => {
+    meta = { ...meta, ...patch };
+    if (!meta.ajustes) delete meta.ajustes;
+    const value = JSON.stringify(meta);
+    details.meta = { ...(details.meta || {}), "yomu.lector": value };
+    api.post("manga-meta", { manga: details.id, key: "yomu.lector", value }).catch((error) => toast(error.message, true));
+  };
   openReader({
     api, manga: details, chapters: chapters.some((c) => c.id === chapterId) ? chapters : details.chapters, chapterId,
-    settings: { ...settings }, mode: meta.mode,
+    settings: { ...settings }, mode: meta.mode, own: meta.ajustes,
     toast, verifyButton,
     onSettings: (patch) => saveSettings(patch),
-    onMode: (mode) => {
-      details.meta = { ...(details.meta || {}), "yomu.lector": JSON.stringify({ mode }) };
-      api.post("manga-meta", { manga: details.id, key: "yomu.lector", value: JSON.stringify({ mode }) }).catch(() => {});
-    },
+    onMode: (mode) => saveMeta({ mode }),
+    onOwn: (ajustes) => saveMeta({ ajustes }),
     onClose: ({ changed }) => {
       state.library = null;
       if (changed) refreshBadges();
@@ -1091,9 +1109,7 @@ async function renderManga(page, [rawId], alive, refresh = false) {
   function drawChapters() {
     const order = { source: (c) => c.sourceOrder, number: (c) => c.number, date: (c) => c.uploadDate }[prefs.sort] || ((c) => c.sourceOrder);
     const hidden = prefs.duplicates === false ? new Set() : hiddenDuplicates(data.chapters);
-    visibleChapters = data.chapters.filter((c) => !hidden.has(c.id) &&
-      (prefs.filter === "all" || (prefs.filter === "unread" ? !c.read : c.read))
-      && (!prefs.downloaded || c.downloaded) && (!prefs.bookmarked || c.bookmarked))
+    visibleChapters = data.chapters.filter((c) => !hidden.has(c.id) && chapterPasses(c, prefs))
       .sort((a, b) => (order(a) - order(b)) * (prefs.desc ? -1 : 1));
     for (const chapterId of [...selection]) if (!data.chapters.some((c) => c.id === chapterId)) selection.delete(chapterId);
     const unread = data.chapters.filter((c) => !c.read).length;
@@ -1954,9 +1970,11 @@ async function renderMore(page, _args, alive) {
       setting("Doble página", "En modos paginados, muestra dos páginas verticales juntas.", toggle("doublePage")),
       setting("Recortar bordes (paginado)", "Quita los márgenes blancos o negros de las páginas escaneadas.", toggle("cropBorders")),
       setting("Recortar bordes (webtoon)", "Quita solo los márgenes laterales; los espacios entre viñetas se mantienen.", toggle("cropBordersWebtoon")),
+      setting("Saltar capítulos filtrados", "Al pasar de capítulo, el lector salta los que ocultan los filtros de la lista (sin leer, descargados, con marcador).", toggle("skipFiltered")),
       setting("Fondo", null, segmented("background", { black: "Negro", gray: "Gris", white: "Blanco" })),
       setting("Número de página", null, toggle("pageNumber")),
-      setting("Zonas de toque", "Clic en los lados para pasar página y en el centro para el menú.", toggle("tapZones")),
+      setting("Zonas de toque", "Clic en las zonas para pasar página; el resto abre el menú.", toggle("tapZones")),
+      setting("Distribución de zonas", "Automático usa «En L» en webtoon y vertical, y «Lados» en paginado.", select("tapLayout", TAP_LAYOUTS)),
       setting("Páginas precargadas", "Más páginas hacen la lectura más fluida pero usan más memoria.", segmented("preload", { 2: "2", 4: "4", 6: "6", 8: "8" }))),
     el("section", {}, el("h2", { text: "Atajos del lector" }),
       el("div", { class: "shortcuts" },
