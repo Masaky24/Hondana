@@ -53,6 +53,13 @@ class Exporter:
                 while len(self.folders) > 32:
                     self.folders.pop(next(iter(self.folders)))
 
+    def folder(self, token):
+        with self.lock:
+            folder = self.folders.get(token) if isinstance(token, str) else None
+        if folder is None or not folder.is_dir():
+            raise ValueError("Elige de nuevo la carpeta de destino.")
+        return folder
+
     def status(self):
         with self.lock:
             return dict(self.job, failed=list(self.job.get("failed", [])))

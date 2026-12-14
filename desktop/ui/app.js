@@ -127,6 +127,7 @@ function thumb(src) {
 
 const dateFormat = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric" });
 const timeFormat = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit" });
+const dateTimeText = (ms) => dateFormat.format(new Date(ms)) + " · " + timeFormat.format(new Date(ms));
 function toDate(value) {
   if (!value) return null;
   // Suwayomi stores some dates in seconds and source dates in milliseconds.
@@ -1287,10 +1288,116 @@ window.chrome?.webview?.addEventListener("message", (event) => {
   folderRequests.delete(reply.id);
   resolve(reply.cancel ? null : reply);
 });
-function pickFolder() {
+function pickFolder(kind = "") {
   if (!window.chrome?.webview) { toast("Elegir carpeta solo funciona en la ventana de Yomu-Mihon.", true); return Promise.resolve(null); }
   const id = Math.random().toString(36).slice(2, 12);
-  return new Promise((resolve) => { folderRequests.set(id, resolve); window.chrome.webview.postMessage("pick-folder:" + id); });
+  return new Promise((resolve) => { folderRequests.set(id, resolve); window.chrome.webview.postMessage("pick-folder:" + id + (kind ? ":" + kind : "")); });
+}
+
+// Sends a file's bytes to a bridge route and returns its JSON answer.
+async function upload(route, blob, params = {}) {
+  const url = new URL("client/" + route, location.href);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "La operación falló.");
+  return result;
+}
+
+/* ----- backups ------------------------------------------------------------ */
+const sizeText = (bytes) => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB";
+
+function backupSection(alive) {
+  const node = el("div", {}, el("p", { class: "muted small", text: "Cargando respaldos…" }));
+  const fileInput = el("input", { type: "file", hidden: true, accept: ".tachibk,application/octet-stream",
+    onchange: async () => {
+      const file = fileInput.files[0];
+      fileInput.value = "";
+      if (file) await restoreFlow(file.name, () => upload("backup-check", file), () => upload("backup-restore", file));
+    } });
+
+  async function restoreFlow(label, check, restore) {
+    let report;
+    try { report = await check(); } catch (error) { toast(error.message, true); return; }
+    const missing = report.missingSources.length
+      ? el("div", {}, el("p", { class: "small", text: "Faltan estas fuentes; sus títulos se restauran, pero no podrás leerlos hasta instalar la extensión:" }),
+        el("ul", { class: "muted small import-errors" }, report.missingSources.slice(0, 30).map((name) => el("li", { text: name }))))
+      : null;
+    const go = await showDialog((close) => [el("h2", { text: "Restaurar respaldo" }),
+      el("p", { text: "«" + label + "» se combinará con tu biblioteca actual: añade sus títulos y categorías y recupera el progreso, los marcadores y el historial." }),
+      el("p", { class: "muted small", text: "Antes se guarda una copia de tu estado actual en la carpeta de respaldos, por si quieres volver atrás." }),
+      missing,
+      el("div", { class: "dialog-actions" },
+        el("button", { class: "btn", type: "button", text: "Cancelar", onclick: () => close(false) }),
+        el("button", { class: "btn btn-primary", type: "button", text: "Restaurar", onclick: () => close(true) }))]);
+    if (!go) return;
+    const label2 = el("span", { text: "Guardando copia de seguridad…" });
+    const panel = el("div", { class: "toast import-progress" }, el("strong", { text: "Restaurando respaldo" }), label2);
+    document.getElementById("toasts").append(panel);
+    try {
+      const started = await restore();
+      let status = started.status || { state: "RESTORING_CATEGORIES", mangaProgress: 0, totalManga: 0 };
+      for (let tries = 0; tries < 3600 && !["SUCCESS", "FAILURE", "IDLE"].includes(status.state); tries++) {
+        label2.textContent = status.totalManga ? "Títulos: " + status.mangaProgress + " de " + status.totalManga : "Restaurando…";
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        try { status = await api.get("backup-status", { id: started.id }); } catch { /* keep polling */ }
+      }
+      panel.remove();
+      if (status.state === "FAILURE") throw new Error("El motor no pudo restaurar el respaldo. Tu copia previa quedó en «" + started.safety + "».");
+      state.library = null;
+      toast("Respaldo restaurado. Recargando…");
+      setTimeout(() => location.reload(), 1500);
+    } catch (error) {
+      panel.remove();
+      toast(error.message, true);
+    }
+  }
+
+  async function draw() {
+    let listing, engine;
+    try { [listing, engine] = await Promise.all([api.get("backups"), api.get("engine-settings")]); }
+    catch (error) { if (alive()) fill(node, errorBox(error)); return; }
+    if (!alive()) return;
+    const select = (key, values) => {
+      const control = el("select", { class: "input" }, Object.entries(values).map(([value, label]) => {
+        const option = new Option(label, value);
+        option.selected = Number(engine[key]) === Number(value);
+        return option;
+      }));
+      control.addEventListener("change", async () => {
+        try { engine = await api.post("engine-settings", { value: { [key]: Number(control.value) } }); }
+        catch (error) { toast(error.message, true); }
+      });
+      return control;
+    };
+    const rows = listing.files.slice(0, 12).map((file) => el("div", { class: "row", style: "min-height:52px" },
+      el("div", {}, el("div", { class: "row-title", text: file.safety ? "Copia antes de restaurar" : file.auto ? "Respaldo automático" : file.name }),
+        el("div", { class: "row-sub", text: dateTimeText(file.modified) + " · " + sizeText(file.size) })),
+      el("div", { class: "row-actions" }, el("button", { class: "btn", type: "button", text: "Restaurar",
+        onclick: () => restoreFlow(file.name, () => api.post("backup-check-saved", { name: file.name }), () => api.post("backup-restore-saved", { name: file.name })) }))));
+    fill(node,
+      el("p", { class: "muted small", text: "El respaldo guarda biblioteca, categorías, capítulos leídos, marcadores, historial y ajustes, en el formato .tachibk. No incluye capítulos descargados ni archivos locales: para eso usa Exportar en la ficha de cada título." }),
+      el("div", { class: "row-actions", style: "gap:8px;flex-wrap:wrap;margin:8px 0 14px" },
+        el("button", { class: "btn btn-primary", type: "button", onclick: async (event) => {
+          const button = event.currentTarget;
+          const folder = await pickFolder("backup");
+          if (!folder) return;
+          button.disabled = true;
+          try { const saved = await api.post("backup", { folder: folder.token }); toast("Respaldo guardado en «" + folder.name + "»: " + saved.name + " (" + sizeText(saved.size) + ")."); }
+          catch (error) { toast(error.message, true); }
+          button.disabled = false;
+        } }, icon("download"), el("span", { text: "Crear respaldo ahora…" })),
+        el("button", { class: "btn", type: "button", onclick: () => fileInput.click() }, icon("import"), el("span", { text: "Restaurar desde archivo…" })),
+        el("button", { class: "btn", type: "button", onclick: () => window.chrome?.webview?.postMessage("open-backups") }, icon("folder"), el("span", { text: "Abrir carpeta de respaldos" }))),
+      setting("Respaldo automático", "El motor guarda una copia en la carpeta de respaldos mientras Yomu-Mihon está abierto.",
+        select("backupInterval", { 0: "Nunca", 1: "Cada día", 2: "Cada 2 días", 3: "Cada 3 días", 7: "Cada semana" })),
+      setting("Conservar respaldos automáticos", "Los más antiguos se borran solos.",
+        select("backupTTL", { 7: "7 días", 14: "14 días", 30: "30 días", 60: "60 días", 90: "90 días" })),
+      el("h3", { class: "small muted", style: "margin:14px 0 4px", text: listing.files.length ? "Respaldos guardados en esta PC" : "Aún no hay respaldos en la carpeta de respaldos." }),
+      el("div", { class: "list" }, rows), fileInput);
+  }
+  draw();
+  return node;
 }
 
 let exportPanel = null;
@@ -1748,6 +1855,7 @@ async function renderMore(page, _args, alive) {
       setting("Insignias de capítulos", "Muestra no leídos y descargados sobre las portadas.", toggle("libraryBadges")),
       setting("Botón continuar", "Muestra un acceso para seguir leyendo sobre cada portada.", toggle("libraryContinue"))),
     el("section", {}, el("h2", { text: "Actualizaciones y descargas" }), engineNode),
+    el("section", {}, el("h2", { text: "Datos y respaldos" }), backupSection(alive)),
     el("section", {}, el("h2", { text: "Categorías" }), categoriesNode,
       el("div", {}, el("button", { class: "btn", type: "button", onclick: async () => {
         const name = await promptDialog("Nueva categoría");

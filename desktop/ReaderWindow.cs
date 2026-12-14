@@ -54,6 +54,7 @@ internal sealed class ReaderWindow : Form
             if (String.IsNullOrWhiteSpace(data))
                 data = Path.Combine(root, "..", "work", "datos-cliente");
             data = Path.GetFullPath(data);
+            dataDir = data;
             string python = Path.Combine(root, "python", "python.exe");
             string motor = Path.Combine(root, "runtime", "suwayomi");
             var info = new ProcessStartInfo(python) {
@@ -133,15 +134,25 @@ internal sealed class ReaderWindow : Form
     }
 
     private bool picking;
+    private string dataDir;
 
     private void PickFolder(CoreWebView2 web, string address, CoreWebView2WebMessageReceivedEventArgs args)
     {
         string message;
         try { message = args.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
-        if (!args.Source.StartsWith(address, StringComparison.Ordinal) || message == null ||
-            !System.Text.RegularExpressions.Regex.IsMatch(message, "^pick-folder:[A-Za-z0-9]{1,32}$"))
+        if (!args.Source.StartsWith(address, StringComparison.Ordinal) || message == null)
             return;
-        string id = message.Substring("pick-folder:".Length);
+        if (message == "open-backups")
+        {
+            OpenBackups();
+            return;
+        }
+        var match = System.Text.RegularExpressions.Regex.Match(message, "^pick-folder:([A-Za-z0-9]{1,32})(:backup)?$");
+        if (!match.Success)
+            return;
+        string id = match.Groups[1].Value;
+        string title = match.Groups[2].Success
+            ? "Elige dónde guardar el respaldo" : "Elige dónde guardar los capítulos exportados";
         if (picking || bridge == null || bridge.HasExited)
         {
             web.PostWebMessageAsJson("{\"id\":\"" + id + "\",\"cancel\":true}");
@@ -151,7 +162,7 @@ internal sealed class ReaderWindow : Form
         try
         {
             {
-                string chosen = FolderPicker.Show(this, "Elige dónde guardar los capítulos exportados");
+                string chosen = FolderPicker.Show(this, title);
                 if (chosen == null || !Directory.Exists(chosen))
                 {
                     web.PostWebMessageAsJson("{\"id\":\"" + id + "\",\"cancel\":true}");
@@ -179,6 +190,20 @@ internal sealed class ReaderWindow : Form
         {
             picking = false;
         }
+    }
+
+    // Shows the engine's backup folder (automatic backups and safety copies) in Explorer.
+    private void OpenBackups()
+    {
+        if (dataDir == null)
+            return;
+        try
+        {
+            string folder = Path.Combine(dataDir, "backups");
+            Directory.CreateDirectory(folder);
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true });
+        }
+        catch (Exception) { }
     }
 
     private static string JsonString(string value)

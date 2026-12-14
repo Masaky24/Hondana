@@ -19,6 +19,7 @@ from threading import Condition, Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
 from desktop.engine import Engine
+from desktop.backup import MAX_BACKUP, Backups
 from desktop.export_book import Exporter
 from desktop.import_book import check_image, import_chapter, import_series_chapter
 from tools.verify_suwayomi import HOST, GraphQLError, SuwayomiApi
@@ -680,6 +681,8 @@ class ReaderApi:
         "autoDownloadNewChapters": bool,
         "autoDownloadNewChaptersLimit": (0, 50),
         "globalUpdateInterval": (0, 6, 12, 24, 48, 168),
+        "backupInterval": (0, 1, 2, 3, 7),
+        "backupTTL": (1, 90),
     }
 
     def engine_settings(self):
@@ -697,9 +700,9 @@ class ReaderApi:
             if rule is bool:
                 if not isinstance(item, bool):
                     raise ValueError("El ajuste debe ser verdadero o falso.")
-            elif key == "autoDownloadNewChaptersLimit":
+            elif key in ("autoDownloadNewChaptersLimit", "backupTTL"):
                 if isinstance(item, bool) or not isinstance(item, int) or not rule[0] <= item <= rule[1]:
-                    raise ValueError("El límite debe estar entre 0 y 50.")
+                    raise ValueError(f"El valor debe estar entre {rule[0]} y {rule[1]}.")
             elif isinstance(item, bool) or item not in rule:
                 raise ValueError("Intervalo de actualización no admitido.")
             patch[key] = float(item) if key == "globalUpdateInterval" else item
@@ -853,6 +856,16 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 return
             route = target.path.removeprefix(self.server.prefix)
             params = parse_qs(target.query, max_num_fields=2)
+            if route in ("client/backup-check", "client/backup-restore"):
+                if self.headers.get_content_type() != "application/octet-stream":
+                    raise ValueError("Formato de envío incompatible.")
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 20 <= size <= MAX_BACKUP:
+                    raise ValueError("El respaldo debe pesar entre 20 bytes y 256 MB.")
+                data = self.rfile.read(size)
+                backups = self.server.backups
+                self.reply_json(200, backups.check(data) if route == "client/backup-check" else backups.restore(data))
+                return
             if route == "client/custom-cover":
                 if self.headers.get_content_type() != "application/octet-stream":
                     raise ValueError("Formato de envío incompatible.")
@@ -902,6 +915,12 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 result = self.server.exporter.start(id_list(body.get("chapters")), body.get("folder"))
             elif route == "client/export-cancel":
                 result = self.server.exporter.cancel()
+            elif route == "client/backup":
+                result = self.server.backups.save_to(self.server.exporter.folder(body.get("folder")))
+            elif route == "client/backup-check-saved":
+                result = self.server.backups.check(self.server.backups.read_named(body.get("name")))
+            elif route == "client/backup-restore-saved":
+                result = self.server.backups.restore(self.server.backups.read_named(body.get("name")))
             elif route == "client/library":
                 result = api.set_in_library(bounded_id(body.get("manga"), minimum=1),
                                             strict_bool(body.get("inLibrary"), "inLibrary"))
@@ -975,6 +994,10 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 result = api.sources()
             elif route == "client/export-status":
                 result = self.server.exporter.status()
+            elif route == "client/backups":
+                result = self.server.backups.listing()
+            elif route == "client/backup-status":
+                result = self.server.backups.status(one("id"))
             elif route in ("client/search", "client/global"):
                 source = str(bounded_id(one("source"), LONG_LIMIT))
                 query = one("q").strip()
@@ -1125,6 +1148,7 @@ def main():
             server.prefix = f"/{secrets.token_urlsafe(24)}/"
             server.api = ReaderApi(port, server.prefix, engine.data_dir / "tmp")
             server.exporter = Exporter(server.api.engine.graphql, server.api.fetch_image, stopping)
+            server.backups = Backups(server.api.engine, engine.data_dir)
             exporter_box.append(server.exporter)
             for token, path in pending_folders:
                 server.exporter.register_folder(token, path)
