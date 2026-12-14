@@ -151,9 +151,12 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
    de bordes, tema de color configurable y abrir la ficha web de la fuente.
 6. Rendimiento: medir RAM y CPU en lectura larga (webtoon con más de 100 páginas) y en el
    notebook. El lector descarga las imágenes lejanas; ajustar `rootMargin` y `KEEP_IMAGES`.
-7. Documentación: actualizar `README.md`, `docs/CLIENTE_PROVISIONAL.md` y `docs/COMPILACION.md`
+7. HECHO (14/12/2026, commit `371ec50`): README, guía del cliente, compilación e
+   `Final/Informe-cierre-v0.2.0.md`. Texto original: actualizar `README.md`, `docs/CLIENTE_PROVISIONAL.md` y `docs/COMPILACION.md`
    (nota sobre `-Cache`), y redactar un informe de cierre de v0.2.0 en `Final` al entregar.
-8. Entrega: cuando esté validada, archivar el `Final` actual en
+8. HECHO (14/12/2026): `Final` contiene `0.2.0-dev.1+371ec50eff0c`; la v0.1 está en
+   `extras/entrega-previa-v010-cierre` y la candidata `148bd76` en `extras`. Texto original:
+   cuando esté validada, archivar el `Final` actual en
    `extras/entrega-previa-v010-cierre` y copiar la nueva candidata a `Final`. Todavía no se ha
    tocado `Final`.
 9. Mantener al día las notas de estado y decisiones
