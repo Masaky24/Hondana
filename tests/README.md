@@ -13,6 +13,7 @@ Importante: el Python embebido limita `sys.path` con su archivo `._pth`, así qu
 - `test_exportar.py`: exportador con motor simulado (nombres seguros, ComicInfo, saltos y errores por capítulo).
 - `test_puente.py`: validación de ids, listas, metadatos por título, límite de ajustes y mapeo de errores.
 - `modos-lector.cjs`: recorrido por fuente local, ficha y lector. Cubre der→izq, doble página, webtoon, historial, tema claro, Origin ajeno (404), id fuera de rango (400) y cierre limpio.
+- `recorte-bordes.cjs`: recorte de márgenes blancos y negros en modo paginado, páginas en blanco y a sangre sin tocar y webtoon recortado solo por los lados.
 - `sesion-larga.cjs`: saltos en una tira de 40 páginas. Comprueba que el documento no acumule más de 8 imágenes.
 - `medir-ventana.cjs`: ventana nativa por CDP. Mide arranque, primera página, cuadros, memoria, importación CBZ y cierre.
 - `remoto.cjs`: necesita Internet. Cubre extensiones, búsqueda, lectura autorizada, descarga, lectura sin red y recuperación de la cola.
@@ -26,6 +27,7 @@ npm.cmd --prefix tests ci
 
 & "$env:HONDANA_TEST_PACKAGE\python\python.exe" -X utf8 -B -m unittest discover -s tests -v
 node tests/ciclo-motor.cjs
+node tests/recorte-bordes.cjs
 node tests/modos-lector.cjs
 node tests/medir-ventana.cjs
 node tests/sesion-larga.cjs

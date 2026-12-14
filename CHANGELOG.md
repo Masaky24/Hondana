@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 ## [Sin publicar]
 
 ### Añadido
+- Recortar bordes: quita los márgenes blancos o negros de las páginas escaneadas. En webtoon solo los laterales. Se activa en el lector o en Más → Lector.
 - Instalador para Windows (`tools/build-installer.ps1`, Inno Setup): sin administrador, accesos en Inicio y escritorio, desinstalación desde Aplicaciones sin borrar la biblioteca.
 
 ## [0.3.0] - 2026-12-14

@@ -47,10 +47,69 @@ function flash(text) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Border cropping, like Mihon's "Crop borders": finds the plain white or black margin
+   of a scanned page and cuts it, so the art fills more of the screen. */
+const CROP_SAMPLE = 480;          // analyse a reduced copy, at most this many pixels across
+const CROP_TOLERANCE = 28;        // colour distance still counted as border
+const CROP_NOISE = 0.006;         // share of "ink" pixels a border row or column may have
+
+export function findBorders(data, width, height, sides = "all") {
+  const at = (x, y) => (y * width + x) * 4;
+  const corners = [at(0, 0), at(width - 1, 0), at(0, height - 1), at(width - 1, height - 1)];
+  const luma = (i) => 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  const light = corners.filter((i) => luma(i) >= 215).length;
+  const dark = corners.filter((i) => luma(i) <= 40).length;
+  if (light < 3 && dark < 3) return null;   // no plain margin: leave the page alone
+  const target = light >= 3 ? 255 : 0;
+  const ink = (i) => Math.abs(data[i] - target) > CROP_TOLERANCE || Math.abs(data[i + 1] - target) > CROP_TOLERANCE ||
+    Math.abs(data[i + 2] - target) > CROP_TOLERANCE;
+  const rowPlain = (y) => { let n = 0; const limit = width * CROP_NOISE; for (let x = 0; x < width; x++) if (ink(at(x, y)) && ++n > limit) return false; return true; };
+  const colPlain = (x) => { let n = 0; const limit = height * CROP_NOISE; for (let y = 0; y < height; y++) if (ink(at(x, y)) && ++n > limit) return false; return true; };
+  let top = 0, bottom = height - 1, left = 0, right = width - 1;
+  if (sides === "all") {
+    while (top < bottom && rowPlain(top)) top++;
+    while (bottom > top && rowPlain(bottom)) bottom--;
+  }
+  while (left < right && colPlain(left)) left++;
+  while (right > left && colPlain(right)) right--;
+  const w = right - left + 1, h = bottom - top + 1;
+  // A blank or nearly blank page, or a crop that would eat most of it, is shown as it is.
+  if (w < width * 0.4 || h < height * 0.4) return null;
+  if (left + (width - 1 - right) < width * 0.02 && top + (height - 1 - bottom) < height * 0.02) return null;
+  return { left, top, right, bottom };
+}
+
+// Returns a blob URL of the cropped page, or null when there is nothing worth cutting.
+async function cropPage(image, sides) {
+  const W = image.naturalWidth, H = image.naturalHeight;
+  if (!W || !H) return null;
+  const scale = Math.min(1, CROP_SAMPLE / W, 4000 / H);
+  const sw = Math.max(1, Math.round(W * scale)), sh = Math.max(1, Math.round(H * scale));
+  const probe = document.createElement("canvas");
+  probe.width = sw; probe.height = sh;
+  const ctx = probe.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0, sw, sh);
+  let pixels;
+  try { pixels = ctx.getImageData(0, 0, sw, sh).data; } catch { return null; }  // cross-origin image
+  const box = findBorders(pixels, sw, sh, sides);
+  if (!box) return null;
+  // Back to full size, keeping a small margin so line art is never shaved.
+  const pad = Math.round(Math.max(W, H) * 0.004);
+  const x0 = Math.max(0, Math.floor(box.left / scale) - pad), y0 = Math.max(0, Math.floor(box.top / scale) - pad);
+  const x1 = Math.min(W, Math.ceil((box.right + 1) / scale) + pad), y1 = Math.min(H, Math.ceil((box.bottom + 1) / scale) + pad);
+  const out = document.createElement("canvas");
+  out.width = x1 - x0; out.height = y1 - y0;
+  out.getContext("2d").drawImage(image, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  const blob = await new Promise((resolve) => out.toBlob(resolve, "image/jpeg", 0.95));
+  return blob ? URL.createObjectURL(blob) : null;
+}
+
 /* Image cache: keeps a bounded window of decoded pages around the reader */
 class PageCache {
-  constructor(urls) {
+  // crop() is asked when each page loads: false, "all" (paged) or "sides" (strips).
+  constructor(urls, crop = () => false) {
     this.urls = urls;
+    this.crop = crop;
     this.items = new Map();
     this.sizes = new Map();
   }
@@ -62,8 +121,17 @@ class PageCache {
       image.decoding = "async";
       image.draggable = false;
       image.alt = "Página " + (index + 1);
+      item = { image, ready: null, blob: null };
       const ready = new Promise((resolve, reject) => {
-        image.onload = () => {
+        let checked = false;
+        image.onload = async () => {
+          const sides = checked ? false : this.crop();
+          checked = true;
+          if (sides) {
+            const url = await cropPage(image, sides).catch(() => null);
+            if (url && this.items.get(index) === item) { item.blob = url; image.src = url; return; }  // onload runs again
+            if (url) URL.revokeObjectURL(url);
+          }
           this.sizes.set(index, { w: image.naturalWidth, h: image.naturalHeight });
           image.decode().catch(() => {}).then(() => resolve(image));
         };
@@ -71,14 +139,21 @@ class PageCache {
       });
       ready.catch(() => {});
       image.src = this.urls[index];
-      item = { image, ready };
+      item.ready = ready;
       this.items.set(index, item);
     }
     return item;
   }
   retry(index) {
-    this.items.delete(index);
+    this.release(index);
     return this.get(index);
+  }
+  release(index) {
+    const item = this.items.get(index);
+    if (!item) return;
+    item.image.src = "";
+    if (item.blob) URL.revokeObjectURL(item.blob);
+    this.items.delete(index);
   }
   wide(index) {
     const size = this.sizes.get(index);
@@ -87,15 +162,12 @@ class PageCache {
   known(index) { return this.sizes.has(index); }
   trim(center) {
     for (const index of this.items.keys()) {
-      if (Math.abs(index - center) > KEEP_IMAGES) {
-        this.items.get(index).image.src = "";
-        this.items.delete(index);
-      }
+      if (Math.abs(index - center) > KEEP_IMAGES) this.release(index);
     }
   }
   clear() {
-    for (const { image } of this.items.values()) image.src = "";
-    this.items.clear();
+    for (const index of [...this.items.keys()]) this.release(index);
+    this.sizes.clear();
   }
 }
 
@@ -193,7 +265,7 @@ class ReaderSession {
       Object.assign(chapter, data.chapter);
       chapter.savedPage = chapter.lastPageRead;
       this.pages = data.pages;
-      this.cache = ready?.cache || new PageCache(this.pages);
+      this.cache = ready?.cache || this.newCache(this.pages);
       byId("reader-bookmark").setAttribute("aria-pressed", String(Boolean(chapter.bookmarked)));
       if (!this.pages.length) {
         this.renderMessage(el("div", { class: "page-error" }, el("strong", { text: "Este capítulo no tiene páginas." })));
@@ -373,8 +445,7 @@ class ReaderSession {
     if (!image) {
       const pending = this.cache?.items.get(page);
       if (pending && frame.dataset.loading === "1") {
-        pending.image.src = "";
-        this.cache.items.delete(page);
+        this.cache.release(page);
         delete frame.dataset.loading;
       }
       return;
@@ -384,10 +455,7 @@ class ReaderSession {
     fill(frame);
     frame.classList.remove("ready");
     frame.style.height = "";
-    if (this.cache.items.get(page)) {
-      this.cache.items.get(page).image.src = "";
-      this.cache.items.delete(page);
-    }
+    this.cache.release(page);
   }
 
   teardownStrip() {
@@ -503,7 +571,7 @@ class ReaderSession {
     this.fetchingNext = next.id;
     this.api.get("pages", { chapter: next.id }, this.abort.signal).then((data) => {
       if (this.fetchingNext !== next.id || this.abort.signal.aborted) return;
-      const cache = new PageCache(data.pages);
+      const cache = this.newCache(data.pages);
       for (let page = 0; page < Math.min(3, data.pages.length); page++) cache.get(page);
       this.upcoming?.cache?.clear();
       this.upcoming = { id: next.id, data, cache };
@@ -597,13 +665,30 @@ class ReaderSession {
 
   setMode(mode, persist = true) {
     const page = this.index;
+    const crop = this.cache?.crop();
     this.mode = mode;
     this.zoom = 1;
     this.applyLook();
+    if (this.cache && this.cache.crop() !== crop) { this.cache.clear(); this.upcoming?.cache?.clear(); this.upcoming = null; }
     if (this.pages.length) this.render(page);
     if (persist) this.onMode?.(mode);
     flash(MODES[mode]);
     if (!sheet.hidden) this.renderSheet();
+  }
+
+  newCache(pages) {
+    // Webtoon strips only lose their side margins: the gaps between panels are part of the pacing.
+    return new PageCache(pages, () => PAGED.has(this.mode) ? (this.settings.cropBorders ? "all" : false)
+      : (this.settings.cropBordersWebtoon ? "sides" : false));
+  }
+
+  // Pages already loaded keep the old crop: drop them and draw the current page again.
+  reloadPages() {
+    if (!this.pages?.length) return;
+    this.cache.clear();
+    this.upcoming?.cache?.clear();
+    this.upcoming = null;
+    this.render(this.index);
   }
 
   updateSetting(key, value) {
@@ -613,6 +698,7 @@ class ReaderSession {
     if (["fit", "doublePage", "doubleOffset"].includes(key) && PAGED.has(this.mode) && this.pages.length) this.renderPaged(this.index);
     if (key === "webtoonWidth") this.applyZoom();
     if (key === "fit") this.zoom = 1;
+    if (key === (PAGED.has(this.mode) ? "cropBorders" : "cropBordersWebtoon")) this.reloadPages();
     this.renderSheet();
   }
 
@@ -662,8 +748,10 @@ class ReaderSession {
         chips(FITS, this.settings.fit, (fit) => this.updateSetting("fit", fit)),
         this.mode !== "vertical" ? toggle("Doble página", "doublePage", "Muestra dos páginas cuando ambas son verticales.") : null,
         this.mode !== "vertical" && this.settings.doublePage ? toggle("Portada sola", "doubleOffset", "Desplaza los pares para que la primera página vaya sola.") : null,
+        toggle("Recortar bordes", "cropBorders", "Quita los márgenes blancos o negros de las páginas escaneadas."),
       ] : [
         el("h3", { text: "Ancho de la tira · " + this.settings.webtoonWidth + " %" }), width,
+        toggle("Recortar bordes", "cropBordersWebtoon", "Quita los márgenes laterales blancos o negros."),
       ],
       el("h3", { text: "Fondo" }),
       chips({ black: "Negro", gray: "Gris", white: "Blanco" }, this.settings.background, (value) => this.updateSetting("background", value)),
