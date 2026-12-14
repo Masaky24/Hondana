@@ -171,12 +171,15 @@ class ReaderSession {
     try {
       await saveChain;
       if (this.loading !== token) return;
-      const data = await this.api.get("pages", { chapter: chapterId }, this.abort.signal);
+      // The next chapter may already be waiting, with its first pages loaded.
+      const ready = this.upcoming?.id === chapterId ? this.upcoming : null;
+      this.upcoming = null;
+      const data = ready ? ready.data : await this.api.get("pages", { chapter: chapterId }, this.abort.signal);
       if (this.loading !== token) return;
       Object.assign(chapter, data.chapter);
       chapter.savedPage = chapter.lastPageRead;
       this.pages = data.pages;
-      this.cache = new PageCache(this.pages);
+      this.cache = ready?.cache || new PageCache(this.pages);
       byId("reader-bookmark").setAttribute("aria-pressed", String(Boolean(chapter.bookmarked)));
       if (!this.pages.length) {
         this.renderMessage(el("div", { class: "page-error" }, el("strong", { text: "Este capítulo no tiene páginas." })));
@@ -476,10 +479,27 @@ class ReaderSession {
     this.load(target.id, fromEnd ? -1 : 0);
   }
 
+  // Near the end of a chapter, fetch the next one's page list and first pages (like Mihon),
+  // so moving on does not wait.
+  prefetchNext() {
+    const next = this.neighbour(1);
+    if (!next || !this.pages.length || this.index < this.pages.length - 3) return;
+    if (this.upcoming?.id === next.id || this.fetchingNext === next.id) return;
+    this.fetchingNext = next.id;
+    this.api.get("pages", { chapter: next.id }, this.abort.signal).then((data) => {
+      if (this.fetchingNext !== next.id || this.abort.signal.aborted) return;
+      const cache = new PageCache(data.pages);
+      for (let page = 0; page < Math.min(3, data.pages.length); page++) cache.get(page);
+      this.upcoming?.cache?.clear();
+      this.upcoming = { id: next.id, data, cache };
+    }, () => {}).finally(() => { if (this.fetchingNext === next.id) this.fetchingNext = null; });
+  }
+
   pageChanged(record = true) {
     let page = this.index;
     if (!PAGED.has(this.mode) && this.frames) page = this.stripPosition().page;
     this.index = page;
+    this.prefetchNext();
     // Turning the page while reading puts the bars away, as in Mihon.
     if (record && page !== this.lastShownPage && root.dataset.menu === "shown" && this.settings.autoHideMenu && !this.menuBusy()) this.setMenu(false);
     this.lastShownPage = page;
@@ -874,6 +894,8 @@ class ReaderSession {
     this.stopDrag?.();
     this.teardownStrip();
     this.cache?.clear();
+    this.upcoming?.cache?.clear();
+    this.upcoming = null;
     clearTimeout(this.hideTimer);
     clearTimeout(this.cursorTimer);
     fill(stage);

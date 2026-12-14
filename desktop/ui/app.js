@@ -709,11 +709,37 @@ async function continueReading(mangaId, after) {
   }
 }
 
+/* The same chapter imported twice ("Capitulo 5" / "Capítulo 5") or uploaded twice by a source.
+   Keep the copy with progress, else the downloaded one, else the first. */
+function chapterKey(chapter) {
+  const name = String(chapter.name || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+  return chapter.number >= 0 ? name + "|" + chapter.number : null;
+}
+function hiddenDuplicates(chapters) {
+  const best = new Map();
+  const score = (c) => (c.read ? 8 : 0) + (c.lastPageRead > 0 ? 4 : 0) + (c.downloaded ? 2 : 0) + (c.bookmarked ? 1 : 0);
+  for (const chapter of chapters) {
+    const key = chapterKey(chapter);
+    if (!key) continue;
+    const kept = best.get(key);
+    if (!kept || score(chapter) > score(kept) || (score(chapter) === score(kept) && chapter.sourceOrder < kept.sourceOrder)) best.set(key, chapter);
+  }
+  return new Set(chapters.filter((c) => { const key = chapterKey(c); return key && best.get(key) !== c; }).map((c) => c.id));
+}
+function readerChapters(details) {
+  let prefs = {};
+  try { prefs = JSON.parse(details.meta?.["yomu.capitulos"] || "{}"); } catch { prefs = {}; }
+  if (prefs.duplicates === false) return details.chapters;
+  const hidden = hiddenDuplicates(details.chapters);
+  return details.chapters.filter((c) => !hidden.has(c.id));
+}
+
 function startReader(details, chapterId, after) {
   let meta = {};
   try { meta = JSON.parse(details.meta?.["yomu.lector"] || "{}"); } catch { meta = {}; }
+  const chapters = readerChapters(details);
   openReader({
-    api, manga: details, chapters: details.chapters, chapterId,
+    api, manga: details, chapters: chapters.some((c) => c.id === chapterId) ? chapters : details.chapters, chapterId,
     settings: { ...settings }, mode: meta.mode,
     toast,
     onSettings: (patch) => saveSettings(patch),
@@ -751,7 +777,7 @@ async function renderManga(page, [rawId], alive, refresh = false) {
   if (!alive()) return;
   state.details.set(id, data);
   if (data.warning) toast(data.warning, true);
-  let prefs = { filter: "all", downloaded: false, bookmarked: false, sort: settings.chapterSort, desc: settings.chapterSortDesc };
+  let prefs = { filter: "all", downloaded: false, bookmarked: false, duplicates: true, sort: settings.chapterSort, desc: settings.chapterSortDesc };
   try { prefs = { ...prefs, ...JSON.parse(data.meta?.["yomu.capitulos"] || "{}") }; } catch { /* keep defaults */ }
   const selection = new Set();
   let anchorIndex = -1;
@@ -867,11 +893,13 @@ async function renderManga(page, [rawId], alive, refresh = false) {
   }
 
   function savePrefs() {
+    data.meta = { ...(data.meta || {}), "yomu.capitulos": JSON.stringify(prefs) };
     api.post("manga-meta", { manga: id, key: "yomu.capitulos", value: JSON.stringify(prefs) }).catch(() => {});
   }
 
   function chapterFilterMenu(anchor) {
     const set = (patch) => { Object.assign(prefs, patch); savePrefs(); drawChapters(); };
+    const repeats = hiddenDuplicates(data.chapters).size;
     menu(anchor, [
       { label: "Filtrar" },
       { text: "Todos", checked: prefs.filter === "all", action: () => set({ filter: "all" }) },
@@ -879,6 +907,8 @@ async function renderManga(page, [rawId], alive, refresh = false) {
       { text: "Leídos", checked: prefs.filter === "read", action: () => set({ filter: "read" }) },
       { text: "Solo descargados", checked: prefs.downloaded, action: () => set({ downloaded: !prefs.downloaded }) },
       { text: "Solo con marcador", checked: prefs.bookmarked, action: () => set({ bookmarked: !prefs.bookmarked }) },
+      { text: "Ocultar repetidos" + (repeats ? " (" + repeats + ")" : ""), checked: prefs.duplicates !== false,
+        action: () => set({ duplicates: prefs.duplicates === false }) },
       "-",
       { label: "Ordenar" },
       ...Object.entries({ source: "Por fuente", number: "Por número", date: "Por fecha de subida" }).map(([value, text]) => ({
@@ -1044,7 +1074,8 @@ async function renderManga(page, [rawId], alive, refresh = false) {
 
   function drawChapters() {
     const order = { source: (c) => c.sourceOrder, number: (c) => c.number, date: (c) => c.uploadDate }[prefs.sort] || ((c) => c.sourceOrder);
-    visibleChapters = data.chapters.filter((c) =>
+    const hidden = prefs.duplicates === false ? new Set() : hiddenDuplicates(data.chapters);
+    visibleChapters = data.chapters.filter((c) => !hidden.has(c.id) &&
       (prefs.filter === "all" || (prefs.filter === "unread" ? !c.read : c.read))
       && (!prefs.downloaded || c.downloaded) && (!prefs.bookmarked || c.bookmarked))
       .sort((a, b) => (order(a) - order(b)) * (prefs.desc ? -1 : 1));
