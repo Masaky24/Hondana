@@ -162,6 +162,16 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   es estable, archivar `Final` en `extras` y dejarla como `Final`. Consumo medido con una sola instancia y un
   capítulo abierto: unos 890 MB (Java 482, WebView2 319, Python 28, ventana 38).
 
+- Respaldos (14/12/2026). `desktop/backup.py`: `createBackup` (todas las banderas) y descarga del `.tachibk`
+  a una carpeta registrada por la ventana (`pick-folder:<id>:backup`); `validateBackup`/`restoreBackup`
+  por GraphQL multipart. El motor solo aplica el mapa de archivos a variables de primer nivel: las
+  consultas usan `$backup: Upload!`, no `input.backup`. Antes de restaurar se guarda
+  `<datos>/backups/yomu-antes-de-restaurar_*.tachibk`. Tras restaurar, el motor crea una categoría normal
+  «Default» (su categoría integrada exportada); `Backups.tidy` la borra si es nueva y está vacía. La
+  ventana ahora acepta recargar la página con `#/ruta` (antes `location.reload()` se cancelaba) y abre la
+  carpeta de respaldos con el mensaje `open-backups`. Prueba: `tests/respaldos.cjs`. Sin probar: un
+  respaldo real creado por Mihon en Android.
+
 ## Pendientes, por orden
 
 1. HECHO: procesos y cierre verificados.

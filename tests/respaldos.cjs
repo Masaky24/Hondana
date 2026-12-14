@@ -93,6 +93,10 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     assert.equal(reply.status, 200, JSON.stringify(reply.data));
     await finish(reply.data);
 
+    // The engine's built-in category must not come back as a plain "Default" one.
+    const categories = (await request(base, "library")).data.categories;
+    assert.deepEqual(categories.filter((c) => c.name.toLowerCase() === "default" && !c.default), [], JSON.stringify(categories));
+
     // Automatic backup settings.
     const before = (await request(base, "engine-settings")).data;
     reply = await post("engine-settings", { value:{ backupInterval:3, backupTTL:30 } });

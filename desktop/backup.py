@@ -31,6 +31,7 @@ class Backups:
     def __init__(self, engine, data_dir):
         self.engine = engine
         self.folder = Path(data_dir) / "backups"
+        self.pending = {}
 
     # ----- create ---------------------------------------------------------
     def save_to(self, folder, prefix="Yomu-Mihon"):
@@ -131,14 +132,35 @@ class Backups:
 
     def restore(self, data):
         check_backup(data)
+        before = {row["id"] for row in self.categories()}
         safety = self.save_to(self.folder, prefix="yomu-antes-de-restaurar")
         result = self.upload("""mutation ($backup: Upload!) { restoreBackup(input: {backup: $backup}) {
             id status { """ + STATUS + """ } } }""", data, timeout=300)["restoreBackup"]
+        self.pending[result["id"]] = before
+        while len(self.pending) > 20:
+            self.pending.pop(next(iter(self.pending)))
+        if (result.get("status") or {}).get("state") == "SUCCESS":
+            self.tidy(self.pending.pop(result["id"]))
         return {"id": result["id"], "status": result["status"], "safety": safety["name"]}
+
+    def categories(self):
+        return self.engine.graphql("{ categories { nodes { id name default mangas { totalCount } } } }",
+                                   timeout=20)["categories"]["nodes"]
+
+    def tidy(self, before):
+        """The engine re-imports its built-in category as a plain one named "Default"; drop it if new and empty."""
+        for row in self.categories():
+            if (not row["default"] and row["name"].strip().lower() == "default" and row["id"] not in before
+                    and row["mangas"]["totalCount"] == 0):
+                self.engine.graphql(
+                    "mutation ($input: DeleteCategoryInput!) { deleteCategory(input: $input) { category { id } } }",
+                    {"input": {"categoryId": row["id"]}}, timeout=20)
 
     def status(self, restore_id):
         if not isinstance(restore_id, str) or not re.fullmatch(r"[\w-]{1,80}", restore_id):
             raise ValueError("Restauración no válida.")
         status = self.engine.graphql("query ($id: String!) { restoreStatus(id: $id) { " + STATUS + " } }",
                                      {"id": restore_id}, timeout=20)["restoreStatus"]
+        if status and status["state"] == "SUCCESS" and restore_id in self.pending:
+            self.tidy(self.pending.pop(restore_id))
         return status or {"state": "IDLE", "mangaProgress": 0, "totalManga": 0}
