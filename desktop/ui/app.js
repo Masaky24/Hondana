@@ -1305,6 +1305,7 @@ async function upload(route, blob, params = {}) {
 }
 
 /* ----- backups ------------------------------------------------------------ */
+const setting = (title, note, control) => el("label", { class: "setting" }, el("span", {}, el("strong", { text: title }), note ? el("small", { text: note }) : null), control);
 const sizeText = (bytes) => bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB";
 
 function backupSection(alive) {
@@ -1809,7 +1810,6 @@ async function renderMore(page, _args, alive) {
     node.addEventListener("change", () => saveSettings({ [key]: node.value }));
     return node;
   };
-  const setting = (title, note, control) => el("label", { class: "setting" }, el("span", {}, el("strong", { text: title }), note ? el("small", { text: note }) : null), control);
   const categoriesNode = el("div", { class: "list" });
   // Engine-side options (Suwayomi settings), loaded apart so a slow engine does not block the page.
   const engineNode = el("div", {}, el("p", { class: "muted small", text: "Cargando ajustes del motor…" }));
