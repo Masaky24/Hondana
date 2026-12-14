@@ -5,6 +5,7 @@ Ejecutar con una compilación portable creada por `tools/build-windows.ps1`. Si 
 Importante: el Python embebido limita `sys.path` con su archivo `._pth`, así que `unittest` importa `desktop` desde el paquete compilado y no desde `work/codigo`. Recompila, o copia `desktop/server.py` al paquete, antes de ejecutar las pruebas unitarias.
 
 - `funciones.cjs`: necesita Internet; usa solo Pepper&Carrot. Cubre biblioteca, categorías, progreso, historial, marcadores, ajustes, ajustes del motor, actualización de la biblioteca, persistencia, descarga fallida sin red y desinstalar y reinstalar una extensión.
+- `serie-local.cjs`: con `YOMU_TEST_SERIES=<carpeta de CBZ>`, importa la carpeta como una serie en un perfil temporal y comprueba que Suwayomi vea un solo título con todos sus capítulos numerados. Deja el perfil en `work/pruebas/serie-*`, que ocupa lo mismo que la carpeta.
 - `test_puente.py`: validación de ids, listas, metadatos por título, límite de ajustes y mapeo de errores.
 - `modos-lector.cjs`: recorrido por fuente local, ficha y lector. Cubre der→izq, doble página, webtoon, historial, tema claro, Origin ajeno (404), id fuera de rango (400) y cierre limpio.
 - `sesion-larga.cjs`: saltos en una tira de 40 páginas. Comprueba que el documento no acumule más de 8 imágenes.

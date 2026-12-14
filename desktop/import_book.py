@@ -5,6 +5,7 @@ from pathlib import Path, PurePosixPath
 from io import BytesIO
 import re
 import os
+import shutil
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zlib import error as CompressionError
@@ -19,6 +20,9 @@ IMAGE_FORMATS = {
     ".avif": "AVIF", ".bmp": "BMP", ".gif": "GIF",
     ".jpeg": "JPEG", ".jpg": "JPEG", ".png": "PNG", ".webp": "WEBP",
 }
+# The extension only says "this is a page": downloaders often save WEBP as .jpg, so the real
+# format is read from the content, but only these decoders are ever used.
+ALLOWED_FORMATS = sorted(set(IMAGE_FORMATS.values()))
 
 
 def import_chapter(directory, filename, stream, size, cancel=None):
@@ -60,6 +64,94 @@ def import_chapter(directory, filename, stream, size, cancel=None):
     return title
 
 
+SERIES_CHAPTERS = 5000
+DOWNLOAD_SUFFIX = re.compile(r"_[0-9a-f]{6}$")  # Mihon adds a short hash to downloaded chapters
+
+
+def _valid_name(name):
+    return (1 <= len(name) <= 120 and re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]+', name)
+            and not name.endswith(".") and not name.startswith(" ") and not os.path.isreserved(name))
+
+
+def import_series_chapter(directory, series, filename, stream, size, cancel=None):
+    """Add one chapter archive to a local series folder, creating the series if needed.
+
+    Returns {"chapter": name, "skipped": bool}. A chapter already present with the same size is
+    skipped, so an interrupted folder import can simply be repeated.
+    """
+    series = (series or "").strip()
+    filename = filename or ""
+    if not _valid_name(filename):  # check the raw text: Path() would hide "../" or "x:" prefixes
+        raise ValueError("Cada capítulo debe ser un archivo CBZ o ZIP con un nombre válido.")
+    path = Path(filename)
+    stem = path.stem.strip()
+    if not _valid_name(series):
+        raise ValueError("El nombre de la serie no es válido.")
+    if path.suffix.lower() not in {".cbz", ".zip"} or not _valid_name(stem) or not _valid_name(path.name):
+        raise ValueError("Cada capítulo debe ser un archivo CBZ o ZIP con un nombre válido.")
+    if not 1 <= size <= MAX_UPLOAD:
+        raise ValueError("Cada capítulo debe pesar entre 1 byte y 256 MB.")
+
+    library = directory / "local"
+    library.mkdir(exist_ok=True)
+    folder = library / series
+    clean = DOWNLOAD_SUFFIX.sub("", stem).strip() or stem
+    names = [clean] if clean == stem else [clean, stem]
+    destination = None
+    for name in names:
+        candidate = folder / (name + ".cbz")
+        if candidate.exists():
+            if candidate.stat().st_size == size:
+                _discard(stream, size, cancel)
+                return {"chapter": name, "skipped": True}
+            continue
+        destination = candidate
+        break
+    if destination is None:
+        raise FileExistsError(f"Ya hay otro capítulo llamado «{stem}» en la serie.")
+    if folder.exists() and sum(1 for _ in folder.glob("*.cbz")) >= SERIES_CHAPTERS:
+        raise ValueError("La serie ya tiene el máximo de capítulos permitido.")
+    if shutil.disk_usage(library).free < size + 512 * 1024 * 1024:
+        raise OSError("No queda espacio suficiente en el disco.")
+
+    (directory / "tmp").mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix="importacion-", dir=directory / "tmp") as staging:
+        archive = Path(staging) / "capitulo.cbz"
+        _receive(stream, size, archive, cancel)
+        validate_archive(archive, cancel)
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("La aplicación se está cerrando. No se importó el capítulo.")
+        folder.mkdir(exist_ok=True)
+        if destination.exists():
+            raise FileExistsError(f"Ya hay otro capítulo llamado «{destination.stem}» en la serie.")
+        os.replace(archive, destination)
+    return {"chapter": destination.stem, "skipped": False}
+
+
+def _receive(stream, size, target, cancel):
+    with target.open("wb") as output:
+        remaining = size
+        while remaining:
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError("La aplicación se está cerrando. No se importó el capítulo.")
+            block = stream.read(min(remaining, 256 * 1024))
+            if not block:
+                raise ValueError("El archivo llegó incompleto. Intenta de nuevo.")
+            output.write(block)
+            remaining -= len(block)
+
+
+def _discard(stream, size, cancel):
+    remaining = size
+    while remaining:
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("La aplicación se está cerrando.")
+        block = stream.read(min(remaining, 256 * 1024))
+        if not block:
+            return
+        remaining -= len(block)
+
+
 def validate_archive(path, cancel=None):
     try:
         with ZipFile(path) as archive:
@@ -89,12 +181,12 @@ def validate_archive(path, cancel=None):
                     raise InterruptedError("La aplicación se está cerrando. No se importó el capítulo.")
                 try:
                     with BytesIO(archive.read(entry)) as content:
-                        with Image.open(content, formats=[expected]) as image:
+                        with Image.open(content, formats=ALLOWED_FORMATS) as image:
                             if image.width * image.height > MAX_PIXELS:
                                 raise ValueError(f"La imagen {index} supera el límite de 48 megapíxeles.")
                             image.verify()
                         content.seek(0)
-                        with Image.open(content, formats=[expected]) as image:
+                        with Image.open(content, formats=ALLOWED_FORMATS) as image:
                             image.load()
                 except Image.DecompressionBombError as error:
                     raise ValueError(f"La imagen {index} supera el límite de 48 megapíxeles.") from error

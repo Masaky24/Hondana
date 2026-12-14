@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from desktop.import_book import import_chapter
+from desktop.import_book import import_chapter, import_series_chapter
 from desktop.server import motor_error
 from tools.verify_suwayomi import GraphQLError, SuwayomiApi
 
@@ -52,8 +52,9 @@ class ImportTests(unittest.TestCase):
             self.send(data)
         self.assertEqual(saved.read_bytes(), data)
 
-    def test_rejects_fake_png_and_corrupt_or_misnamed_pages(self):
-        for pixels in (b"texto", b"", image_bytes()[:-7], image_bytes("JPEG")):
+    def test_rejects_fake_and_corrupt_pages(self):
+        # A valid image with the wrong extension is accepted (see the series tests); bad bytes are not.
+        for pixels in (b"texto", b"", image_bytes()[:-7]):
             with self.subTest(pixels=len(pixels)):
                 with self.assertRaisesRegex(ValueError, "imagen 2"):
                     self.send(archive_bytes([("first.png", image_bytes()), ("fake.png", pixels)]))
@@ -110,3 +111,45 @@ class MessageTests(unittest.TestCase):
         for error, expected in cases:
             with self.subTest(error=error):
                 self.assertEqual(motor_error(error, "client/search")[:2], expected)
+
+
+class SeriesImportTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.chapter = archive_bytes([("001.jpg", image_bytes("JPEG")), ("002.webp", image_bytes("WEBP"))])
+
+    def send(self, name, data=None, series="Serie Larga De Prueba"):
+        data = self.chapter if data is None else data
+        return import_series_chapter(self.root, series, name, io.BytesIO(data), len(data))
+
+    def test_chapters_share_one_series_and_lose_the_download_hash(self):
+        self.assertEqual(self.send("Capitulo 1_ab12cd.cbz"), {"chapter": "Capitulo 1", "skipped": False})
+        self.assertEqual(self.send("Capítulo 2_000921.cbz")["chapter"], "Capítulo 2")
+        self.assertEqual(self.send("Extra 3.zip")["chapter"], "Extra 3")
+        folder = self.root / "local" / "Serie Larga De Prueba"
+        self.assertEqual(sorted(path.name for path in folder.iterdir()), ["Capitulo 1.cbz", "Capítulo 2.cbz", "Extra 3.cbz"])
+
+    def test_repeating_an_import_skips_and_clashes_keep_the_original_name(self):
+        self.send("Capitulo 188_b6ba00.cbz")
+        self.assertTrue(self.send("Capitulo 188_b6ba00.cbz")["skipped"])
+        other = archive_bytes([("001.png", image_bytes("PNG"))])
+        self.assertEqual(self.send("Capitulo 188_346b0a.cbz", other)["chapter"], "Capitulo 188_346b0a")
+        self.assertTrue(self.send("Capitulo 188_346b0a.cbz", other)["skipped"])
+
+    def test_bad_names_and_archives_are_refused_without_leftovers(self):
+        for series, name in (("", "a.cbz"), ("..", "a.cbz"), ("a/b", "a.cbz"), ("CON", "a.cbz"),
+                             ("Serie", "a.txt"), ("Serie", "../a.cbz"), ("Serie", "a:b.cbz")):
+            with self.subTest(series=series, name=name), self.assertRaises(ValueError):
+                self.send(name, series=series)
+        with self.assertRaises(ValueError):
+            self.send("Roto.cbz", b"no es un zip", series="Serie")
+        self.assertFalse((self.root / "local" / "Serie").exists())
+        self.assertEqual(list((self.root / "tmp").iterdir()), [])
+
+    def test_pages_are_read_by_content_not_extension(self):
+        mislabeled = archive_bytes([("001.jpg", image_bytes("WEBP")), ("002.jpg", image_bytes("PNG"))])
+        self.assertFalse(self.send("Capitulo 104.1_2ef9a6.cbz", mislabeled)["skipped"])
+        with self.assertRaises(ValueError):
+            self.send("Falso.cbz", archive_bytes([("001.jpg", b"GIF89a no es una imagen")]))

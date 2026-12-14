@@ -463,3 +463,9 @@ img { display: block; }
   .hero-cover { width: 120px; }
   .search { width: 46vw; }
 }
+
+.toast.import-progress { display: grid; gap: 6px; min-width: 320px; max-width: 420px; }
+.toast.import-progress span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; opacity: .85; }
+.toast.import-progress progress { width: 100%; accent-color: var(--accent, #a38cff); }
+.toast.import-progress .btn { justify-self: end; }
+.import-errors { max-height: 240px; overflow: auto; padding-left: 18px; }

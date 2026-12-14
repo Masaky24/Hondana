@@ -113,6 +113,17 @@ Novedades con datos, desinstalar o actualizar extensiones, ni el notebook i5-826
   `extras/candidata-v020-f58ac82`. Revisada en la ventana real: la sección nueva carga los
   valores del motor y un cambio persiste al volver a Más.
 
+## Cuarta tanda (14/12/2026): logo e importación de series
+
+- Logo propio dibujado por `tools/make_icon.py` (SVG para la interfaz, .ico generado al compilar).
+- «Importar carpeta» (Local): `client/import-series?series=&name=` sube un capítulo por petición a
+  `local/<serie>/`. Quita el sufijo de Mihon `_xxxxxx`, salta capítulos ya presentes con el mismo
+  tamaño y comprueba espacio libre. Las páginas se reconocen por contenido (había WEBP con
+  extensión .jpg en descargas reales de Mihon).
+- Prueba real con la carpeta del usuario de una serie larga (234 CBZ, 7,2 GB, solo lectura): 349 s (21 MB/s), un título, 234 capítulos
+  numerados del 1 al 222, abrir la ficha 2,8 s, capítulo 222 con 53 páginas en 0,3 s. Hay
+  capítulos repetidos con y sin tilde («Capitulo 188» y «Capítulo 188»): Suwayomi muestra ambos.
+
 ## Pendientes, por orden
 
 1. HECHO: procesos y cierre verificados.

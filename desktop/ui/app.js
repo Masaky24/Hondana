@@ -1110,6 +1110,7 @@ async function renderExplore(page, [tab = "fuentes"], alive) {
   const local = sources.filter((source) => source.id === "0");
   const remote = sources.filter((source) => source.id !== "0").sort((a, b) => a.name.localeCompare(b.name, "es"));
   const fileInput = el("input", { type: "file", accept: ".cbz,.zip", hidden: true, onchange: () => importChapter(fileInput) });
+  const folderInput = el("input", { type: "file", hidden: true, webkitdirectory: "", multiple: "", onchange: () => importSeries(folderInput) });
   // Like Mihon, only the languages the reader enabled are listed.
   const present = [...new Set(remote.map((source) => source.lang))].sort((a, b) => langName(a).localeCompare(langName(b), "es"));
   const langChips = el("div", { class: "chips", style: "margin:4px 0 6px" });
@@ -1132,7 +1133,9 @@ async function renderExplore(page, [tab = "fuentes"], alive) {
   }
   fill(body,
     local.length ? [el("h2", { class: "list-section", text: "Local" }), el("div", { class: "list" }, local.map((source) => sourceRow(source,
-      el("button", { class: "btn", type: "button", onclick: (event) => { event.stopPropagation(); fileInput.click(); } }, icon("import"), el("span", { text: "Importar CBZ" })))), fileInput)] : null,
+      el("div", { class: "row-actions" },
+        el("button", { class: "btn", type: "button", title: "Una carpeta con los capítulos de una serie", onclick: (event) => { event.stopPropagation(); folderInput.click(); } }, icon("import"), el("span", { text: "Importar carpeta" })),
+        el("button", { class: "btn", type: "button", onclick: (event) => { event.stopPropagation(); fileInput.click(); } }, el("span", { text: "Importar CBZ" }))))), fileInput, folderInput)] : null,
     remote.length ? [langBox, remoteNode]
       : el("div", { class: "notice" }, "Aún no hay fuentes en línea. Instala una extensión desde la pestaña Extensiones. Cada extensión ejecuta código de terceros: instala solo las que conozcas y uses con contenidos autorizados."),
   );
@@ -1165,6 +1168,59 @@ async function importChapter(input) {
   } catch (error) {
     toast(error instanceof TypeError ? "Se perdió la conexión durante la importación." : error.message, true);
   }
+}
+
+// A folder of chapter archives becomes one local series. Chapters upload one by one, so a
+// large series never sits in memory, and repeating the import skips what is already there.
+let seriesImport = null;
+async function importSeries(input) {
+  const files = [...input.files].filter((file) => /\.(cbz|zip)$/i.test(file.name) && !file.webkitRelativePath.split("/").slice(1, -1).length);
+  const folder = input.files[0]?.webkitRelativePath.split("/")[0] || "";
+  input.value = "";
+  if (seriesImport) { toast("Ya hay una importación en curso.", true); return; }
+  if (!files.length) { toast("La carpeta no tiene archivos CBZ o ZIP.", true); return; }
+  files.sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  const series = (await promptDialog(files.length + " capítulos · " + (total / 1073741824).toFixed(1) + " GB. Nombre de la serie", folder.slice(0, 120)))?.trim();
+  if (!series) return;
+  const job = seriesImport = { cancelled: false };
+  const label = el("span", { text: "Preparando…" });
+  const bar = el("progress", { max: String(total), value: "0" });
+  const panel = el("div", { class: "toast import-progress" }, el("strong", { text: "Importando «" + series + "»" }), label, bar,
+    el("button", { class: "btn", type: "button", text: "Cancelar", onclick: () => { job.cancelled = true; label.textContent = "Cancelando al terminar el capítulo actual…"; } }));
+  document.getElementById("toasts").append(panel);
+  let done = 0, added = 0, skipped = 0, sent = 0;
+  const failed = [];
+  for (const file of files) {
+    if (job.cancelled) break;
+    label.textContent = (done + 1) + " de " + files.length + " · " + file.name;
+    try {
+      const url = new URL("client/import-series", location.href);
+      url.searchParams.set("series", series);
+      url.searchParams.set("name", file.name);
+      const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "No se pudo importar.");
+      if (data.skipped) skipped++; else added++;
+    } catch (error) {
+      failed.push(file.name + ": " + (error instanceof TypeError ? "se perdió la conexión" : error.message));
+      if (error instanceof TypeError) break;
+    }
+    done++;
+    sent += file.size;
+    bar.value = sent;
+  }
+  seriesImport = null;
+  panel.remove();
+  const summary = added + " importados" + (skipped ? ", " + skipped + " ya estaban" : "") + (failed.length ? ", " + failed.length + " con error" : "") + (job.cancelled ? " (cancelado)" : "") + ".";
+  if (failed.length) {
+    await showDialog((close) => [el("h2", { text: "Importación de «" + series + "»" }), el("p", { text: summary }),
+      el("ul", { class: "muted small import-errors" }, failed.slice(0, 50).map((line) => el("li", { text: line }))),
+      el("div", { class: "dialog-actions" }, el("button", { class: "btn btn-primary", type: "button", text: "Aceptar", onclick: () => close(true) }))]);
+  } else {
+    toast("«" + series + "»: " + summary);
+  }
+  if (added || skipped) navigate("fuente/0/" + encodeURIComponent(series));
 }
 
 async function renderSource(page, [sourceId, initialQuery = ""], alive) {

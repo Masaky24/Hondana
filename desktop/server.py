@@ -19,7 +19,7 @@ from threading import Condition, Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
 from desktop.engine import Engine
-from desktop.import_book import import_chapter
+from desktop.import_book import import_chapter, import_series_chapter
 from tools.verify_suwayomi import HOST, GraphQLError, SuwayomiApi
 
 
@@ -747,6 +747,20 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 return
             route = target.path.removeprefix(self.server.prefix)
             params = parse_qs(target.query, max_num_fields=2)
+            if route == "client/import-series":
+                if self.headers.get_content_type() != "application/octet-stream":
+                    raise ValueError("Formato de envío incompatible.")
+                size = int(self.headers.get("Content-Length", "0"))
+                if not self.server.import_lock.acquire(blocking=False):
+                    self.reply_json(409, {"error": "Espera a que termine la importación actual."})
+                    return
+                try:
+                    result = import_series_chapter(self.server.data_dir, params.get("series", [""])[0],
+                                                   params.get("name", [""])[0], self.rfile, size, self.server.stopping)
+                finally:
+                    self.server.import_lock.release()
+                self.reply_json(201, result)
+                return
             if route == "client/import":
                 if self.headers.get_content_type() != "application/octet-stream":
                     raise ValueError("Formato de envío incompatible.")
@@ -810,7 +824,7 @@ class ReaderHandler(BaseHTTPRequestHandler):
         except ValueError as error:
             self.reply_json(400, {"error": str(error)})
         except ENGINE_EXCEPTIONS as error:
-            if route == "client/import" and isinstance(error, OSError):
+            if route in ("client/import", "client/import-series") and isinstance(error, OSError):
                 if isinstance(error, InterruptedError):
                     self.reply_json(503, {"error": str(error)})
                 else:

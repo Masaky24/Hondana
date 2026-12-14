@@ -13,6 +13,8 @@ Solo una ventana puede usar la biblioteca a la vez. Si abres una segunda, avisa 
 - **Descargas.** La cola en curso y los capítulos guardados, agrupados por título. La portada del grupo abre la ficha.
 - **Más.** Tema claro u oscuro, opciones de la biblioteca, categorías, lector predeterminado y **Actualizaciones y descargas**: actualización automática, omitir títulos completados, sin empezar o con capítulos sin leer, y descarga automática de lo nuevo con un límite por título.
 
+**Importar una serie.** En Explorar → Local, **Importar carpeta** convierte una carpeta de CBZ o ZIP (por ejemplo, las descargas de Mihon copiadas desde el teléfono) en un solo título. Puedes cambiar el nombre de la serie antes de empezar. Los capítulos se suben uno por uno con barra de progreso y botón para cancelar; si repites la importación, se saltan los que ya estaban. Se quita el sufijo que Mihon añade al nombre (`_5bdc33`) y las páginas se reconocen por su contenido aunque la extensión no coincida. La carpeta original no se modifica. **Importar CBZ** sigue creando un título a partir de un solo archivo.
+
 En la ficha de un título puedes añadirlo a la biblioteca, asignarle categorías, filtrar y ordenar capítulos, seleccionar varios (Mayús amplía la selección) y marcarlos como leídos, añadir marcadores, descargarlos o borrar sus descargas.
 
 ## Lector
