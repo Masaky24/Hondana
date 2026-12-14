@@ -1371,7 +1371,7 @@ function backupSection(alive) {
       });
       return control;
     };
-    const rows = listing.files.slice(0, 12).map((file) => el("div", { class: "row", style: "min-height:52px" },
+    const rows = listing.files.slice(0, 12).map((file) => el("div", { class: "row row-plain", style: "min-height:52px" },
       el("div", {}, el("div", { class: "row-title", text: file.safety ? "Copia antes de restaurar" : file.auto ? "Respaldo automático" : file.name }),
         el("div", { class: "row-sub", text: dateTimeText(file.modified) + " · " + sizeText(file.size) })),
       el("div", { class: "row-actions" }, el("button", { class: "btn", type: "button", text: "Restaurar",
