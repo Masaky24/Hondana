@@ -17,7 +17,7 @@ from socket import SHUT_RDWR
 import sys
 from tempfile import SpooledTemporaryFile
 from threading import Condition, Event, Lock, Thread
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from desktop.engine import Engine
 from desktop.backup import MAX_BACKUP, Backups
@@ -101,8 +101,11 @@ def motor_error(error, route):
         return 504, "timeout", "La solicitud superó el tiempo de espera. Intenta de nuevo."
     if isinstance(error, (ConnectionError, http.client.RemoteDisconnected)):
         return 503, "engine_unavailable", "Se perdió la conexión con Suwayomi. Vuelve a abrir Yomu-Mihon."
+    if isinstance(error, GraphQLError) and "cloudflare bypass currently disabled" in detail:
+        return 403, "source_cloudflare", ("La fuente pide una verificación de Cloudflare. Usa «Abrir verificación», "
+                                          "complétala en la ventana que se abre y luego vuelve a intentar.")
     if isinstance(error, GraphQLError) and any(text in detail for text in (
-        "cloudflare bypass currently disabled", "http error 403", "http error 451", "access denied",
+        "http error 403", "http error 451", "access denied",
     )):
         return 403, "source_access", "La fuente restringe esta solicitud. Prueba otra fuente disponible."
     if any(text in detail for text in ("cef", "webview", "chromium")):
@@ -223,6 +226,22 @@ class ReaderApi:
                 self.engine.graphql(
                     """mutation ($input: DeleteMangaMetaInput!) { deleteMangaMeta(input: $input) { meta { key } } }""",
                     {"input": {"mangaId": manga_id, "key": meta["key"]}}, timeout=20)
+
+    def verify_url(self, source, manga):
+        """The engine's own browser page (its Chromium), opened on the site that asks for a check.
+        Cookies earned there stay in the engine, so the source works again afterwards."""
+        if manga:
+            row = self.engine.graphql("query ($id: Int!) { manga(id: $id) { realUrl source { homeUrl } } }",
+                                      {"id": bounded_id(manga)}, timeout=20)["manga"]
+            target = row.get("realUrl") or (row.get("source") or {}).get("homeUrl")
+        else:
+            row = self.engine.graphql("query ($id: LongString!) { source(id: $id) { homeUrl } }",
+                                      {"id": str(bounded_id(source, LONG_LIMIT))}, timeout=20)["source"]
+            target = row.get("homeUrl")
+        parts = urlsplit(target or "")
+        if parts.scheme not in ("http", "https") or not parts.netloc or len(target) > 2000:
+            raise ValueError("Esta fuente no indica una dirección web para verificar.")
+        return {"url": f"http://127.0.0.1:{self.engine.port}/api/v1/webview#" + quote(target, safe="")}
 
     def write_cover_file(self, manga_id, data):
         self.covers_dir.mkdir(exist_ok=True)
@@ -1049,6 +1068,8 @@ class ReaderHandler(BaseHTTPRequestHandler):
                 result = self.server.exporter.status()
             elif route == "client/backups":
                 result = self.server.backups.listing()
+            elif route == "client/verify":
+                result = api.verify_url(one("source"), one("manga"))
             elif route == "client/backup-status":
                 result = self.server.backups.status(one("id"))
             elif route in ("client/search", "client/global"):

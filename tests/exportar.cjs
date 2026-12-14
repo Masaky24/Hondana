@@ -65,6 +65,11 @@ open(sys.argv[1] + "/portada.jpg", "wb").write(img("green", "JPEG", (200, 300)))
     assert.match(listing, /'001\.webp', '002\.png', 'ComicInfo\.xml'/);
     assert.match(listing, /<Series>Serie Exportable<\/Series>/);
 
+    // Source check page: refused for a source without a website (the local one).
+    assert.equal((await request(base, "verify", { source:"0" })).status, 400);
+    const verify = await request(base, "verify", { manga:manga.id });
+    assert.ok(verify.status === 400 || /^http:\/\/127\.0\.0\.1:\d+\/api\/v1\/webview#/.test(verify.data.url), JSON.stringify(verify));
+
     // Custom cover: set, served, listed with a version, then restored.
     reply = await raw("custom-cover", { manga:manga.id }, fs.readFileSync(path.join(work, "portada.jpg")));
     assert.equal(reply.status, 200, JSON.stringify(reply.data));

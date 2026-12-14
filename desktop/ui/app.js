@@ -229,7 +229,7 @@ const api = {
   async get(route, params = {}, signal) {
     const url = new URL("client/" + route, location.href);
     url.search = new URLSearchParams(params);
-    return handle(await fetch(url, { signal }).catch(offline));
+    return handle(await fetch(url, { signal }).catch(offline), params);
   },
   async post(route, body = {}) {
     if (Array.isArray(body.ids) && body.ids.length > 2000) {
@@ -242,7 +242,7 @@ const api = {
     const url = new URL("client/" + route, location.href);
     return handle(await fetch(url, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    }).catch(offline));
+    }).catch(offline), body);
   },
 };
 function offline(error) {
@@ -250,12 +250,36 @@ function offline(error) {
   setEngine("error", "Conexión local interrumpida");
   throw new Error("Se perdió la conexión con Yomu-Mihon. Vuelve a abrir la aplicación.");
 }
-async function handle(response) {
+async function handle(response, sent = {}) {
   let data = null;
   try { data = await response.json(); } catch { data = {}; }
   if (data?.code === "engine_unavailable") setEngine("error", "Suwayomi desconectado");
-  if (!response.ok) throw Object.assign(new Error(data.error || "La solicitud falló."), { code: data.code, status: response.status });
+  if (!response.ok) {
+    const error = Object.assign(new Error(data.error || "La solicitud falló."), { code: data.code, status: response.status });
+    // Remember which site to open if the source asks for a Cloudflare check.
+    if (data.code === "source_cloudflare") {
+      if (sent.manga) error.verify = { manga: String(sent.manga) };
+      else if (sent.source) error.verify = { source: String(sent.source) };
+    }
+    throw error;
+  }
   return data;
+}
+
+/* The window opens the engine's own browser on the source's site; once closed, retry. */
+const verifyWaiters = [];
+async function openVerification(target, retry) {
+  if (!window.chrome?.webview) { toast("La verificación solo está disponible en la ventana de Yomu-Mihon.", true); return; }
+  try {
+    const { url } = await api.get("verify", target);
+    window.chrome.webview.postMessage("open-webview:" + url);
+    verifyWaiters.push(retry);
+  } catch (error) { toast(error.message, true); }
+}
+function verifyButton(error, retry) {
+  if (error?.code !== "source_cloudflare" || !error.verify) return null;
+  return el("button", { class: "btn primary", type: "button", text: "Abrir verificación",
+    onclick: () => openVerification(error.verify, retry) });
 }
 function setEngine(state, text) {
   const dot = document.getElementById("engine-dot");
@@ -396,7 +420,8 @@ function loading() { return el("div", { class: "center" }, el("div", { class: "s
 function empty(face, text, ...actions) { return el("div", { class: "empty" }, el("div", { class: "face", text: face }), el("p", { text }), actions); }
 function errorBox(error, retry) {
   return el("div", { class: "empty" }, el("div", { class: "face", text: "(・_・;)" }), el("p", { text: error.message }),
-    retry ? el("button", { class: "btn", type: "button", text: "Reintentar", onclick: retry }) : null);
+    el("div", { class: "actions" }, verifyButton(error, retry),
+      retry ? el("button", { class: "btn", type: "button", text: "Reintentar", onclick: retry }) : null));
 }
 function topbar(title, ...actions) {
   return el("header", { class: "topbar" }, title instanceof Node ? title : el("h1", { text: title }), actions);
@@ -1283,6 +1308,12 @@ async function importChapter(input) {
 const folderRequests = new Map();
 window.chrome?.webview?.addEventListener("message", (event) => {
   const reply = event.data;
+  if (reply?.webviewClosed) {
+    const waiting = verifyWaiters.splice(0);
+    if (waiting.length) toast("Verificación cerrada. Reintentando…");
+    waiting.forEach((retry) => retry?.());
+    return;
+  }
   const resolve = reply && folderRequests.get(reply.id);
   if (!resolve) return;
   folderRequests.delete(reply.id);

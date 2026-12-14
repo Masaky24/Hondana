@@ -148,6 +148,7 @@ internal sealed class ReaderWindow : Form
                 null, Path.Combine(data, "perfil-webview"));
             if (closing)
                 return;
+            webEnvironment = environment;
             await view.EnsureCoreWebView2Async(environment);
             if (closing)
                 return;
@@ -205,6 +206,11 @@ internal sealed class ReaderWindow : Form
         if (message == "open-backups")
         {
             OpenBackups();
+            return;
+        }
+        if (message.StartsWith("open-webview:", StringComparison.Ordinal))
+        {
+            OpenVerification(web, message.Substring("open-webview:".Length));
             return;
         }
         var match = System.Text.RegularExpressions.Regex.Match(message, "^pick-folder:([A-Za-z0-9]{1,32})(:backup)?$");
@@ -276,6 +282,61 @@ internal sealed class ReaderWindow : Form
             else text.Append(c);
         }
         return text.Append('"').ToString();
+    }
+
+    // ----- source verification: the engine's own browser page, in a window of its own ------------
+    private CoreWebView2Environment webEnvironment;
+    private Form verification;
+    private static readonly System.Text.RegularExpressions.Regex EnginePage =
+        new System.Text.RegularExpressions.Regex(@"^http://127\.0\.0\.1:(\d{1,5})/api/v1/webview(#[A-Za-z0-9%._~\-]{0,6000})?$");
+
+    private async void OpenVerification(CoreWebView2 owner, string url)
+    {
+        var match = EnginePage.Match(url);
+        if (!match.Success || webEnvironment == null)
+            return;
+        if (verification != null)
+        {
+            verification.Activate();
+            return;
+        }
+        string origin = "http://127.0.0.1:" + match.Groups[1].Value + "/api/v1/webview";
+        var form = new Form {
+            Text = "Verificación de la fuente — ciérrala cuando la página cargue normal",
+            Icon = Icon, Size = new Size(1100, 800), StartPosition = FormStartPosition.CenterParent,
+            BackColor = BackColor, MinimumSize = new Size(600, 400)
+        };
+        var page = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
+        form.Controls.Add(page);
+        verification = form;
+        form.FormClosed += (sender, args) => {
+            verification = null;
+            page.Dispose();
+            try { owner.PostWebMessageAsJson("{\"webviewClosed\":true}"); } catch (Exception) { }
+        };
+        form.Show(this);
+        try
+        {
+            await page.EnsureCoreWebView2Async(webEnvironment);
+            var web = page.CoreWebView2;
+            web.Settings.AreHostObjectsAllowed = false;
+            web.Settings.IsWebMessageEnabled = false;
+            web.Settings.AreDevToolsEnabled = false;
+            // The engine's browser page is the only thing this window shows; the site itself
+            // runs in the engine's Chromium and arrives here as pictures.
+            web.NavigationStarting += (sender, args) => {
+                int hash = args.Uri.IndexOf('#');
+                args.Cancel = (hash < 0 ? args.Uri : args.Uri.Substring(0, hash)) != origin;
+            };
+            web.FrameNavigationStarting += (sender, args) => { args.Cancel = true; };
+            web.NewWindowRequested += (sender, args) => { args.Handled = true; };
+            web.Navigate(url);
+        }
+        catch (Exception)
+        {
+            if (!form.IsDisposed)
+                form.Close();
+        }
     }
 
     private void BringToUser()

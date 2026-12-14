@@ -231,6 +231,7 @@ img { display: block; }
 }
 .empty .face { font-size: 40px; font-weight: 300; color: var(--faint); letter-spacing: .05em; }
 .empty p { max-width: 46ch; line-height: 1.5; }
+.empty .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .notice { padding: 12px 16px; border-radius: 12px; background: var(--surface-2); color: var(--muted); line-height: 1.5; margin: 6px 0 14px; }
 .notice.error { background: rgba(255, 154, 154, .1); color: var(--danger); }
 .spinner {
